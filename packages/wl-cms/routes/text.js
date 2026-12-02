@@ -8,38 +8,27 @@ function textCollectionName(site) {
   return cmsCollection("siteText");
 }
 
-function ensureTextListener(ctx) {
-  if (ctx.textListening) return;
-  const name = textCollectionName(ctx.site);
-  ctx.db.collection(name).onSnapshot((snap) => {
-    const next = {};
-    for (const doc of snap.docs) {
-      next[doc.id] = doc.data().text;
-    }
-    ctx.textData = next;
-  });
-  ctx.textListening = true;
-}
-
 function createTextRouter() {
   const router = express.Router();
 
   router.get("/", (req, res) => {
-    ensureTextListener(req.wlCtx);
-    const text = req.wlCtx.textData[req.query.id];
-    if (text != null && text !== undefined) {
-      return res.send(text);
+    const id = req.query.id;
+    if (!id) {
+      return res.status(400).json({ ok: false, error: "Missing id" });
     }
-    // Listener may not have fired yet — read once
-    const name = textCollectionName(req.wlSite);
-    req.wlCtx.db
-      .doc(`${name}/${req.query.id}`)
+    const { cache, db } = req.wlCtx;
+    const key = `text:${id}`;
+    // null = no such document (cached too, so a missing id isn't read on every request)
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      return cached === null ? res.sendStatus(404) : res.send(cached);
+    }
+    db.doc(`${textCollectionName(req.wlSite)}/${id}`)
       .get()
       .then((doc) => {
-        if (!doc.exists) {
-          return res.sendStatus(404);
-        }
-        return res.send(doc.data().text);
+        const text = doc.exists ? doc.data().text : null;
+        cache.set(key, text == null ? null : text);
+        return text == null ? res.sendStatus(404) : res.send(text);
       })
       .catch(() => res.sendStatus(500));
   });
@@ -54,7 +43,10 @@ function createTextRouter() {
     req.wlCtx.db
       .doc(`${name}/${firestoreId}`)
       .set({ text: newText })
-      .then(() => res.sendStatus(200))
+      .then(() => {
+        req.wlCtx.cache.delete(`text:${firestoreId}`);
+        res.sendStatus(200);
+      })
       .catch(() => res.sendStatus(500));
   });
 

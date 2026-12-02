@@ -1,20 +1,5 @@
 const express = require("express");
 
-function ensureLiveListener(ctx, collectionName) {
-  if (ctx.liveListeners.has(collectionName)) return;
-  ctx.liveListeners.add(collectionName);
-  ctx.liveData[collectionName] = [];
-  ctx.db.collection(collectionName).onSnapshot((snap) => {
-    const next = [];
-    for (const doc of snap.docs) {
-      const dataWithId = doc.data();
-      dataWithId.id = doc.id;
-      next.push(dataWithId);
-    }
-    ctx.liveData[collectionName] = next;
-  });
-}
-
 /**
  * BTB-style live collection GETs: /testimonials, /offerings, /staff
  * Only served when the resolved site declares liveCollections.
@@ -31,9 +16,9 @@ function createLiveRouter() {
           error: `Site '${req.wlSite.slug}' does not expose /${collectionName}`,
         });
       }
-      ensureLiveListener(req.wlCtx, collectionName);
-      const cached = req.wlCtx.liveData[collectionName];
-      if (cached && cached.length) {
+      const key = `live:${collectionName}`;
+      const cached = req.wlCtx.cache.get(key);
+      if (cached !== undefined) {
         return res.json(cached);
       }
       req.wlCtx.db
@@ -46,6 +31,7 @@ function createLiveRouter() {
             dataWithId.id = doc.id;
             list.push(dataWithId);
           });
+          req.wlCtx.cache.set(key, list);
           res.json(list);
         })
         .catch(() => res.sendStatus(500));

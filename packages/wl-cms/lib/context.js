@@ -1,6 +1,7 @@
 const fs = require("fs");
 const { getSite } = require("./sites");
 const { getDbForSite } = require("./firebase");
+const { createReadCache } = require("./readCache");
 
 /** Per-site runtime state (caches + listeners). */
 const contexts = new Map();
@@ -60,14 +61,9 @@ function getOrCreateContext(site) {
     site,
     db,
     imagesDir,
-    textData: {},
-    imagesData: {},
-    modelData: {},
-    liveData: {},
-    textListening: false,
-    imagesListening: false,
-    modelListeners: new Set(),
-    liveListeners: new Set(),
+    // Short-lived read cache (lib/readCache.js). Keys: text:<id>, image:<id>, model:<collection>,
+    // live:<collection>.
+    cache: createReadCache(),
   };
   contexts.set(site.slug, ctx);
   return ctx;

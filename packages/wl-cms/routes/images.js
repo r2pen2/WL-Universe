@@ -10,37 +10,27 @@ function imagesCollectionName(site) {
   return cmsCollection("siteImages");
 }
 
-function ensureImagesListener(ctx) {
-  if (ctx.imagesListening) return;
-  const name = imagesCollectionName(ctx.site);
-  ctx.db.collection(name).onSnapshot((snap) => {
-    const next = {};
-    for (const doc of snap.docs) {
-      next[doc.id] = doc.data();
-    }
-    ctx.imagesData = next;
-  });
-  ctx.imagesListening = true;
-}
-
 function createImagesRouter() {
   const router = express.Router();
 
   router.get("/", (req, res) => {
-    ensureImagesListener(req.wlCtx);
-    const image = req.wlCtx.imagesData[req.query.id];
-    if (image) {
-      return res.json(image);
+    const id = req.query.id;
+    if (!id) {
+      return res.status(400).json({ ok: false, error: "Missing id" });
     }
-    const name = imagesCollectionName(req.wlSite);
-    req.wlCtx.db
-      .doc(`${name}/${req.query.id}`)
+    const { cache, db } = req.wlCtx;
+    const key = `image:${id}`;
+    // null = no such document
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      return cached === null ? res.sendStatus(404) : res.json(cached);
+    }
+    db.doc(`${imagesCollectionName(req.wlSite)}/${id}`)
       .get()
       .then((doc) => {
-        if (!doc.exists) {
-          return res.sendStatus(404);
-        }
-        return res.json(doc.data());
+        const image = doc.exists ? doc.data() : null;
+        cache.set(key, image);
+        return image ? res.json(image) : res.sendStatus(404);
       })
       .catch(() => res.sendStatus(500));
   });
@@ -69,6 +59,7 @@ function createImagesRouter() {
         .doc(`${name}/${firestoreId}`)
         .set({ source: newSource, fileName })
         .then(() => {
+          req.wlCtx.cache.delete(`image:${firestoreId}`);
           res.sendStatus(200);
           if (oldFileName) {
             const deletePath = path.join(req.wlCtx.imagesDir, oldFileName);

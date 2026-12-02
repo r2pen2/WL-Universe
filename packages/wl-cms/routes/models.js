@@ -25,8 +25,10 @@ function createModelsRouter() {
     }
 
     const ctx = req.wlCtx;
-    if (ctx.modelData[collection]) {
-      return res.json(ctx.modelData[collection]);
+    const key = `model:${collection}`;
+    const cached = ctx.cache.get(key);
+    if (cached !== undefined) {
+      return res.json(cached);
     }
 
     const remote = modelCollectionName(req.wlSite, collection);
@@ -38,20 +40,8 @@ function createModelsRouter() {
         dataWithId.id = doc.id;
         sendList.push(dataWithId);
       });
+      ctx.cache.set(key, sendList);
       res.json(sendList);
-
-      if (!ctx.modelListeners.has(collection)) {
-        ctx.modelListeners.add(collection);
-        ctx.db.collection(remote).onSnapshot((snap) => {
-          const next = [];
-          for (const doc of snap.docs) {
-            const dataWithId = doc.data();
-            dataWithId.id = doc.id;
-            next.push(dataWithId);
-          }
-          ctx.modelData[collection] = next;
-        });
-      }
     } catch (error) {
       res.status(500).json({ ok: false, error: error.message });
     }
@@ -68,26 +58,30 @@ function createModelsRouter() {
 
     const remote = modelCollectionName(req.wlSite, collection);
     const db = req.wlCtx.db;
+    const saved = () => {
+      req.wlCtx.cache.delete(`model:${collection}`);
+      res.sendStatus(200);
+    };
 
     if (req.body.action === "delete") {
       return db
         .doc(`${remote}/${req.body.documentId}`)
         .delete()
-        .then(() => res.sendStatus(200))
+        .then(saved)
         .catch(() => res.sendStatus(500));
     }
     if (req.body.action === "create") {
       return db
         .collection(remote)
         .add(req.body.documentData)
-        .then(() => res.sendStatus(200))
+        .then(saved)
         .catch(() => res.sendStatus(500));
     }
 
     return db
       .doc(`${remote}/${req.body.documentId}`)
       .set(req.body.documentData)
-      .then(() => res.sendStatus(200))
+      .then(saved)
       .catch(() => res.sendStatus(500));
   });
 
