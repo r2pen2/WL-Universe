@@ -37,6 +37,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "invoices/inv1"), { assignedTo: "student", amount: 100 });
     await setDoc(doc(db, "tools/tool1"), { title: "Planner" });
     await setDoc(doc(db, "forms/form1"), { title: "Intake" });
+    await setDoc(doc(db, "changeRequests/WL-1"), { email: "client@example.com" });
   });
 });
 
@@ -96,6 +97,14 @@ describe("aliased logins", () => {
     await assertSucceeds(getDoc(doc(as("coach"), "userAliases/coach2")));
     await assertFails(setDoc(doc(as("student"), "userAliases/student"), { canonicalUid: "coach" }));
     await assertSucceeds(setDoc(doc(as("coach"), "userAliases/student2"), { canonicalUid: "student" }));
+  });
+});
+
+describe("changeRequests (wl-auth's email threads)", () => {
+  test("no client access, not even staff", async () => {
+    await assertFails(getDoc(doc(as("student"), "changeRequests/WL-1")));
+    await assertFails(getDoc(doc(as("coach"), "changeRequests/WL-1")));
+    await assertFails(setDoc(doc(as("coach"), "changeRequests/WL-2"), { email: "x@example.com" }));
   });
 });
 

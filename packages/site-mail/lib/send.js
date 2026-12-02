@@ -41,7 +41,7 @@ function buildTransport(profile) {
  * Send an email using a resolved site profile.
  * @returns {Promise<{ messageId: string, response: string }>}
  */
-async function sendMail(profile, { to, subject, text, html, replyTo, priority }) {
+async function sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references }) {
   const transporter = buildTransport(profile);
   const mailOptions = {
     from: profile.from,
@@ -52,6 +52,11 @@ async function sendMail(profile, { to, subject, text, html, replyTo, priority })
     // Optional: where replies go, and "high" sets X-Priority/Importance so mail clients flag it.
     replyTo: replyTo || undefined,
     priority: priority || undefined,
+    cc: cc || undefined,
+    // Threading: a fixed Message-ID for the first email, and In-Reply-To/References on the replies.
+    messageId: messageId || undefined,
+    inReplyTo: inReplyTo || undefined,
+    references: references || undefined,
   };
 
   try {

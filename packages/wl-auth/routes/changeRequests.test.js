@@ -10,6 +10,8 @@ const users = {
   visitor: { permissions: { siteText: false } },
 };
 
+const threads = {}; // changeRequests docs saved by the route
+
 async function withServer(deps, fn) {
   const app = express();
   app.use(express.json());
@@ -18,6 +20,7 @@ async function withServer(deps, fn) {
     req.wlCtx = {
       db: {
         collection: (name) => {
+          if (name === "changeRequests") return { doc: (id) => ({ set: async (data) => { threads[id] = data; } }) };
           assert.equal(name, "users-NL");
           return { doc: (uid) => ({ get: async () => ({ exists: uid in users, data: () => users[uid] }) }) };
         },
@@ -72,6 +75,11 @@ test("an admin's request becomes a labelled ticket", async () => {
     const json = await res.json();
     assert.deepEqual(json.ticket, { identifier: "WL-11", url: "https://plane.joed.dev/main/browse/WL-11/" });
     const [item] = plane.created;
+    const thread = threads["WL-11"];
+    assert.equal(thread.email, "admin@example.com");
+    assert.equal(thread.label, "nicolelevin.org");
+    assert.equal(thread.subject, "[Change request] WL-11 · nicolelevin.org");
+    assert.equal(thread.site, "nicole-levin");
     const mail = notified.at(-1);
     assert.equal(mail.ticket.identifier, "WL-11");
     assert.equal(mail.site, "nicole-levin");
@@ -181,4 +189,30 @@ test("ticket names come from the first line of the details, cut at a word", () =
   assert.equal(ticketName("", "nicole-levin"), "Content change on nicole-levin");
   const long = ticketName("word ".repeat(40), "s");
   assert.ok(long.length <= 80 && long.endsWith("word…"), long);
+});
+
+test("a failure saving the email thread doesn't fail the request", async () => {
+  const plane = fakePlane();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.wlSite = { slug: "nicole-levin", usersCollection: "users-NL" };
+    req.wlCtx = {
+      db: {
+        collection: (name) => {
+          if (name === "changeRequests") throw new Error("firestore down");
+          return { doc: (uid) => ({ get: async () => ({ exists: uid in users, data: () => users[uid] }) }) };
+        },
+      },
+    };
+    next();
+  });
+  app.use("/change-requests", createChangeRequestsRouter({ verifyIdToken, plane, ...noSso }));
+  const server = app.listen(0);
+  try {
+    const res = await post(`http://127.0.0.1:${server.address().port}/change-requests`, "admin", { description: "x" });
+    assert.equal(res.status, 201);
+  } finally {
+    server.close();
+  }
 });

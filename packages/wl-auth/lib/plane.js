@@ -70,7 +70,32 @@ function createPlaneClient(config = planeConfig(), fetchImpl = fetch) {
     };
   }
 
-  return { createWorkItem, ensureLabel, getProjectIdentifier };
+  /** Every page of a paginated list endpoint (Plane v1: results + next_cursor + next_page_results). */
+  async function listAll(path, maxPages = 10) {
+    const out = [];
+    let cursor = "";
+    for (let page = 0; page < maxPages; page++) {
+      const sep = path.includes("?") ? "&" : "?";
+      const body = await api("GET", `${path}${sep}per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      if (!body || !Array.isArray(body.results)) return Array.isArray(body) ? body : out;
+      out.push(...body.results);
+      if (!body.next_page_results || !body.next_cursor) break;
+      cursor = body.next_cursor;
+    }
+    return out;
+  }
+
+  const listStates = () => listAll("/states/");
+  const listLabels = () => listAll("/labels/");
+  const listWorkItems = () => listAll("/work-items/");
+  const listComments = (workItemId) => listAll(`/work-items/${workItemId}/comments/`);
+  const addComment = (workItemId, commentHtml) =>
+    api("POST", `/work-items/${workItemId}/comments/`, { comment_html: commentHtml });
+
+  return {
+    createWorkItem, ensureLabel, getProjectIdentifier,
+    listStates, listLabels, listWorkItems, listComments, addComment,
+  };
 }
 
 module.exports = { planeConfig, createPlaneClient, DEFAULT_PROJECT_ID };
