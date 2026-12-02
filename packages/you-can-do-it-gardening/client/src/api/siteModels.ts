@@ -436,8 +436,8 @@ export class FeaturedClip extends StaticSiteModel {
     endTime: "11:40",
   }
   longStrings = {
-    /** A line above the clip, so visitors know what they're watching; blank shows none. */
-    caption: "From Backyards to Bedrock Gardens, on New Hampshire PBS's Windows to the Wild.",
+    /** A heading above the clip, so visitors know what they're watching; blank shows none. */
+    caption: "See Jess featured in Windows to the Wild on PBS!",
   }
 
   fillConstantExampleData() {
