@@ -285,6 +285,30 @@ jobs:
           sudo mv "$ENV.new" "$ENV"
           echo "Mail settings written to $ENV"
 
+      # site-mail's "support" sender (support@joed.dev, Gmail SMTP), used for client change-request
+      # emails from wl-auth. The app password is the SITE_SUPPORT_PASS secret; user and From are
+      # repository variables. Merged into site-mail.env (other lines kept, values never printed); a
+      # changed env file makes compose recreate the container below.
+      - name: Support sender for site-mail
+        if: matrix.app == 'site-mail'
+        env:
+          SITE_SUPPORT_USER: ${{ vars.SITE_SUPPORT_USER }}
+          SITE_SUPPORT_PASS: ${{ secrets.SITE_SUPPORT_PASS }}
+          SITE_SUPPORT_FROM: ${{ vars.SITE_SUPPORT_FROM }}
+        run: |
+          set -euo pipefail
+          ENV=/opt/services/data/app-env/site-mail.env
+          sudo test -f "$ENV" || { echo "::warning::$ENV missing; skipping the support sender"; exit 0; }
+          if [ -z "$SITE_SUPPORT_USER" ] || [ -z "$SITE_SUPPORT_PASS" ] || [ -z "$SITE_SUPPORT_FROM" ]; then
+            echo "::warning::SITE_SUPPORT_USER/PASS/FROM not all set; client mail stays on the billing sender"
+            exit 0
+          fi
+          { sudo grep -vE '^SITE_SUPPORT_(USER|PASS|FROM)=' "$ENV" || true
+            printf 'SITE_SUPPORT_USER=%s\nSITE_SUPPORT_PASS=%s\nSITE_SUPPORT_FROM=%s\n' "$SITE_SUPPORT_USER" "$SITE_SUPPORT_PASS" "$SITE_SUPPORT_FROM"
+          } | sudo sh -c "umask 077; cat > '$ENV.new'"
+          sudo mv "$ENV.new" "$ENV"
+          echo "Support sender written to $ENV"
+
       # New v2 sites (scripts/qa/apps.mjs entries with `provision`) get their env file, service
       # account and auth/forms/mail keys on glados before the first deploy. Idempotent; never
       # overwrites existing values or prints secrets.
