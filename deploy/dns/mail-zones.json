@@ -28,8 +28,8 @@
     },
     {
       "zone": "joed.dev",
-      "profile": "gmail-outbound-spf",
-      "notes": "site-mail From uses forms@joed.dev via Gmail SMTP. No registrar hosted inbox."
+      "profile": "cloudflare-email-routing",
+      "notes": "Inbound: Cloudflare Email Routing forwards support@joed.dev to Joe's Gmail (rules live in the Cloudflare dashboard). Outbound: site-mail sends From forms@/billing@/support@ via Gmail SMTP."
     }
   ]
 }

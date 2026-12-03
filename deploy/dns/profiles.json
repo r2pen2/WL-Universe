@@ -33,6 +33,16 @@
       "label": "Gmail SMTP outbound (site-mail From) — SPF only, no hosted inbox MX",
       "mx": [],
       "spf": "v=spf1 include:_spf.google.com ~all"
+    },
+    "cloudflare-email-routing": {
+      "label": "Cloudflare Email Routing (forwarding) + Gmail SMTP outbound",
+      "notes": "MX priorities are the ones Cloudflare assigned joed.dev when Email Routing was enabled (2026-12). Another zone gets its own: copy them from its Email Routing settings.",
+      "mx": [
+        { "priority": 4, "content": "route3.mx.cloudflare.net" },
+        { "priority": 13, "content": "route2.mx.cloudflare.net" },
+        { "priority": 70, "content": "route1.mx.cloudflare.net" }
+      ],
+      "spf": "v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all"
     }
   }
 }
