@@ -59,8 +59,12 @@ app.get("/liveness", (_req, res) => {
   });
 });
 
+const EMAIL = /^[^\s@<>,]+@[^\s@<>,]+$/;
+// One or more <local@domain> ids separated by spaces (References lists the whole thread).
+const MESSAGE_IDS = /^<[^\s<>]+@[^\s<>]+>( <[^\s<>]+@[^\s<>]+>)*$/;
+
 app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
-  const { site, to, subject, text, html, replyTo, priority } = req.body || {};
+  const { site, to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references } = req.body || {};
 
   if (!site || typeof site !== "string") {
     return res.status(400).json({ ok: false, error: "Missing or invalid 'site'" });
@@ -85,6 +89,16 @@ app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
     return res.status(400).json({ ok: false, error: "'replyTo' must be a single email address" });
   }
 
+  // Optional: copy more people in (comma-separated), and keep a conversation in one thread.
+  if (cc != null && (typeof cc !== "string" || !cc.split(",").every((a) => EMAIL.test(a.trim())))) {
+    return res.status(400).json({ ok: false, error: "'cc' must be email addresses, comma-separated" });
+  }
+  for (const [name, value] of [["messageId", messageId], ["inReplyTo", inReplyTo], ["references", references]]) {
+    if (value != null && (typeof value !== "string" || !MESSAGE_IDS.test(value))) {
+      return res.status(400).json({ ok: false, error: `'${name}' must be message ids like <id@domain>` });
+    }
+  }
+
   const profile = getSiteProfile(site);
   if (!profile) {
     logger.warn("unknown_site", { site });
@@ -95,7 +109,7 @@ app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
   }
 
   try {
-    const info = await sendMail(profile, { to, subject, text, html, replyTo, priority });
+    const info = await sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references });
     appendSendLog({
       site: profile.site,
       to,

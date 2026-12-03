@@ -4,7 +4,11 @@ const logger = require("../lib/logger");
 const { getAppForSite } = require("../lib/firebase");
 const { planeConfig, createPlaneClient } = require("../lib/plane");
 const { effectivePermissionsFor } = require("../lib/sso");
-const { notifyChangeRequest } = require("../lib/notify");
+const { notifyChangeRequest, buildConfirmationEmail, siteLabel } = require("../lib/notify");
+
+// Each request's email thread, so lib/resolutions.js can reply in it when the ticket is done. Lives in the
+// site's own Firestore, keyed by ticket ("WL-24"); only wl-auth (admin SDK) reads or writes it.
+const REQUESTS_COLLECTION = "changeRequests";
 
 // POST /change-requests: a site admin files a content change request; it becomes a Plane ticket in the
 // Web Legos project, labelled with the site's slug. The wl-auth API key ships to every browser, so the
@@ -40,6 +44,26 @@ function ticketName(description, site) {
   const cut = line.slice(0, NAME_LENGTH - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > NAME_LENGTH / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Save the request's email thread for lib/resolutions.js. Never throws: losing it only skips the "done" email. */
+async function saveThread(db, { ticket, site, description, user, pageUrl }) {
+  try {
+    const { subject } = buildConfirmationEmail({ ticket, site, description, user, pageUrl });
+    await db.collection(REQUESTS_COLLECTION).doc(ticket.identifier).set({
+      identifier: ticket.identifier,
+      site,
+      label: siteLabel(site, pageUrl),
+      email: user.email,
+      name: user.name,
+      subject,
+      description: description.slice(0, 2000),
+      pageUrl,
+      createdAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.error("change_request_record_failed", { site, ticket: ticket.identifier, error: error.message });
+  }
 }
 
 function validPageUrl(value) {
@@ -121,7 +145,8 @@ function createChangeRequestsRouter(deps = {}) {
         descriptionHtml: describe({ description, pageUrl, user, site }),
         label: site,
       });
-      // Email Joe; doesn't hold up (or fail) the response.
+      if (user.email) await saveThread(req.wlCtx.db, { ticket, site, description, user, pageUrl });
+      // Email the client (Joe CC'd); doesn't hold up (or fail) the response.
       notify({ ticket, site, description, user, pageUrl });
       recent.set(user.uid, [...times, now]);
       logger.info("change_request_created", { site, ticket: ticket.identifier, uid: user.uid });
@@ -135,4 +160,4 @@ function createChangeRequestsRouter(deps = {}) {
   return router;
 }
 
-module.exports = { createChangeRequestsRouter, describe, ticketName };
+module.exports = { createChangeRequestsRouter, describe, ticketName, REQUESTS_COLLECTION };

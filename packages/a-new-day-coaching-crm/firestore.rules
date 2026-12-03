@@ -83,9 +83,14 @@ service cloud.firestore {
     // signed-in-read/staff-write shape rather than leaving it open. Rules that
     // match the same doc are OR'd together, so this skips the collections above
     // -- otherwise it would quietly widen them.
+    // Content change requests' email threads (wl-auth): requester email and request text. Server only.
+    match /changeRequests/{id} {
+      allow read, write: if false;
+    }
+
     match /{collection}/{document=**} {
-      allow read: if isSignedIn() && !(collection in ['users', 'userAliases', 'invoices', 'tools']);
-      allow write: if isStaff() && !(collection in ['users', 'userAliases', 'invoices', 'tools']);
+      allow read: if isSignedIn() && !(collection in ['users', 'userAliases', 'invoices', 'tools', 'changeRequests']);
+      allow write: if isStaff() && !(collection in ['users', 'userAliases', 'invoices', 'tools', 'changeRequests']);
     }
   }
 }

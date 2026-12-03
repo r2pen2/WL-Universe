@@ -4,11 +4,14 @@ const cors = require("cors");
 const dotenv = require("dotenv");
 
 const { requireApiKey } = require("./lib/auth");
-const { listConfiguredSites, listSites } = require("./lib/sites");
+const { listConfiguredSites, listSites, getSite } = require("./lib/sites");
 const { resolveSiteMiddleware } = require("./lib/context");
 const { createAuthRouter } = require("./routes/auth");
 const { createChangeRequestsRouter } = require("./routes/changeRequests");
 const logger = require("./lib/logger");
+const { getOrCreateContext } = require("./lib/context");
+const { planeConfig, createPlaneClient } = require("./lib/plane");
+const { startResolutionWatcher } = require("./lib/resolutions");
 
 dotenv.config({ path: path.join(__dirname, ".env") });
 dotenv.config({ path: path.join(__dirname, "../../deploy/local/.env") });
@@ -59,5 +62,22 @@ app.listen(PORT, () => {
     configuredSites: listConfiguredSites(),
   });
 });
+
+// Email clients when their change request is done (lib/resolutions.js). Needs Plane and site-mail.
+if (planeConfig().apiKey && process.env.SITE_MAIL_API_KEY && process.env.CHANGE_REQUEST_RESOLVED_EMAILS !== "off") {
+  startResolutionWatcher({
+    plane: createPlaneClient(planeConfig()),
+    dbForSite: (slug) => {
+      const site = getSite(slug);
+      if (!site) return null;
+      try {
+        return getOrCreateContext(site).db;
+      } catch (error) {
+        logger.warn("change_request_resolved_no_db", { site: slug, error: error.message });
+        return null;
+      }
+    },
+  });
+}
 
 module.exports = app;
