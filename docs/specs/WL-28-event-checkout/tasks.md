@@ -29,9 +29,12 @@ Don't start until Joe has approved the spec.
 - [x] **11. Site UI.** Add `getEventsClient()` in web-legos services. Build `TicketBox` (replacing `RegisterButton`
   when a ticket price is set), add the "You're in" state on `EventDetail`, and add the README and Storybook entry if
   `TicketBox` goes into web-legos. [R2.1, R2.4, R3.5]
-- [ ] **12. End-to-end in test mode** on the QA preview: a test connected account, a purchase with card 4242, the
-  roster document becomes `paid`, the confirmation email arrives, and a sold-out event refuses. Record the result
-  in the PR. [R6.3]
+- [ ] **12. Integration tests on the QA preview** (replaces the manual end-to-end test in test mode, per Joe,
+  4 Dec 2026): `tests/integration/wl-events.integration.test.mjs` checks the services against each other over
+  HTTP (wl-events health, an event written through wl-cms and read by wl-events, checkout validation and its
+  documented answer for the preview's Stripe configuration with the hold released, webhook signature refusal,
+  wl-cms's private-collection guard). No simulated buyer, test payment or test connected account. Runs as the
+  `integration` check through r2pen2/sdet. [R6.3]
 - [x] **13. Change map.** Rebuild the WL-28 change map from the diff and note anything that differs from the
   proposed one. As built: https://claude.ai/artifact/6x3qFyAeqxwDH79sff9jML (proposed:
   https://claude.ai/artifact/Cnzy2dpLm7N7oFy2NB5TXW). Every planned piece was built. Not in the plan: the wl-cms

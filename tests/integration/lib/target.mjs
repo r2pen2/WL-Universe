@@ -7,10 +7,9 @@
  *   SDET_URLS     {app: url} (an array of {app, url} is accepted too)
  *   SDET_RUN_ID   sdet-<run_id>-<attempt>; unique per run, used in titles, emails and metadata
  *
- * On `pr`, every Firestore write goes to the PR's qa-pr-<n>- collections (R3.1).
+ * Suites talk to the deployed services over HTTP only: no browser, no host files or secrets. On
+ * `pr` the services themselves write to the PR's qa-pr-<n>- collections.
  */
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 
 const QA_DOMAIN = "joed.dev";
@@ -88,46 +87,4 @@ export async function runDeferred(log = console.error) {
     }
   }
   return failures;
-}
-
-// --- values that only exist on the runner host ------------------------------------------------
-
-/** The per-PR wl-events QA env file the QA deploy writes (scripts/qa/wl-events-qa-env.mjs). */
-export function qaEventsEnvPath(pr) {
-  return `/opt/services/data/app-env/qa/pr-${pr}/wl-events.env`;
-}
-
-/** Reads a root-only file on the runner (directly, else `sudo -n cat`). Never logs its content. */
-export function readHostFile(file) {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch (error) {
-    if (error.code !== "EACCES" && error.code !== "EPERM") throw error;
-  }
-  return execFileSync("sudo", ["-n", "cat", file], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-}
-
-/** KEY=value lines → object (no quoting rules; our env files don't quote). */
-export function parseEnvFile(text) {
-  const out = {};
-  for (const line of String(text).split(/\r?\n/)) {
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-    if (m) out[m[1]] = m[2];
-  }
-  return out;
-}
-
-/**
- * A setting the suite needs (a Stripe key, the webhook secret): from the process env if the caller
- * set it, else, on `pr`, from the PR's wl-events QA env file on the runner. Returns "" if neither.
- * The sdet contract passes no secrets as env, so on the glados runner the file is the source.
- */
-export function setting(t, name, env = process.env) {
-  if (env[name]) return env[name];
-  if (t.kind !== "pr") return "";
-  try {
-    return parseEnvFile(readHostFile(qaEventsEnvPath(t.pr)))[name] || "";
-  } catch {
-    return "";
-  }
 }

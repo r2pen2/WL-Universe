@@ -99,16 +99,6 @@ app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
     }
   }
 
-  // QA previews set SITE_MAIL_DISABLE_SEND=1 (generate-compose) and have no SMTP passwords: log the
-  // send and answer as if it went, so services that send mail (wl-events confirmations, WL-33
-  // integration tests) work end to end without emailing anyone. Prod never sets it.
-  if (process.env.SITE_MAIL_DISABLE_SEND === "1") {
-    const fakeId = `<disabled-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}@site-mail.invalid>`;
-    appendSendLog({ site: String(site).trim().toLowerCase(), to, subject, messageId: fakeId, ok: true, disabled: true });
-    logger.info("send_disabled", { site, subject });
-    return res.status(200).json({ ok: true, messageId: fakeId, site: String(site).trim().toLowerCase(), disabled: true });
-  }
-
   const profile = getSiteProfile(site);
   if (!profile) {
     logger.warn("unknown_site", { site });

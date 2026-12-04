@@ -135,14 +135,15 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       # wl-events previews (wl-events or a site that sells tickets changed) get Stripe test-mode
-      # settings from GitHub secrets: the sdet test connected account, a Connect webhook endpoint for
-      # this PR's host, and its signing secret, in a root-only per-PR env file. Nothing is printed;
+      # settings from GitHub: the test key, a Connect webhook endpoint for this PR's host and its
+      # signing secret, and the accounts map, in a root-only per-PR env file. Nothing is printed;
       # a live key is refused. Does nothing for other PRs. See scripts/qa/wl-events-qa-env.mjs.
       - name: wl-events Stripe test settings
         env:
           PR: ${{ github.event.pull_request.number }}
           APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
           WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_ACCOUNTS_JSON }}
         run: node scripts/qa/wl-events-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
 
       - name: Deploy QA stacks
@@ -243,9 +244,9 @@ jobs:
           # Fails if a preview scores lower than its live site or fails a new audit.
           node scripts/qa/a11y-check.mjs --pr "$PR" --only "$APPS_CSV"
 
-  # Integration tests (WL-33): the PR's suites run against its preview through r2pen2/sdet, which
-  # reports a job summary and a sticky PR comment. Suites live in tests/integration/. The glados
-  # runner has the Firestore service account and the PR's wl-events QA settings the suites read.
+  # Integration tests (WL-33): service-to-service checks against this PR's preview, over HTTP
+  # (tests/integration/), run through r2pen2/sdet, which posts a job summary and a sticky PR
+  # comment. No browser, no host secrets: GitHub-hosted runners reach the preview hosts.
   integration:
     name: integration
     needs: [detect, deploy]
@@ -262,6 +263,6 @@ jobs:
       pr: ${{ github.event.pull_request.number }}
       urls: ${{ needs.deploy.outputs.deployments }}
       command: npm run integration
-      runs-on: '["self-hosted","glados"]'
+      runs-on: '["ubuntu-latest"]'
       node-version: "24"
     secrets: inherit

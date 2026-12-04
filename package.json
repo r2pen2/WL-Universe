@@ -22,8 +22,6 @@
   },
   "devDependencies": {
     "ajv": "^8.20.0",
-    "firebase-admin": "^11.11.1",
-    "jsdom": "^31.0.1",
-    "playwright": "1.65.2"
+    "jsdom": "^31.0.1"
   }
 }
