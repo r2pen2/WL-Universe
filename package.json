@@ -10,6 +10,8 @@
     "stack": "node scripts/dev/stack.mjs",
     "lint:wl": "node tools/wl-lint/bin.mjs",
     "a11y": "node scripts/qa/a11y-check.mjs",
+    "integration": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=\"$SDET_RESULTS\" \"tests/integration/**/*.test.mjs\"",
+    "test:integration-lib": "node --test \"tests/integration/lib/*.test.mjs\"",
     "client": "node scripts/dev/client.mjs",
     "sync:nicole": "node scripts/sync-local-packages.mjs nicole-levin",
     "build:nicole": "npm run sync:nicole && npm run build -w @wl-universe/nicole-levin-client",
@@ -20,6 +22,8 @@
   },
   "devDependencies": {
     "ajv": "^8.20.0",
-    "jsdom": "^31.0.1"
+    "firebase-admin": "^11.11.1",
+    "jsdom": "^31.0.1",
+    "playwright": "1.65.2"
   }
 }
