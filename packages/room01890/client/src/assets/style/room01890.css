@@ -311,8 +311,13 @@ body {
   max-width: 1600px;
   margin: 0 auto;
 }
+/*
+ * The scene is drawn at 115% of its column and centred on it (it overflows the column equally on
+ * both sides). The SVG keeps its aspect ratio, so its space is reserved before anything animates.
+ */
 .r01-hero__scene {
-  width: 100%;
+  justify-self: center;
+  width: 115%;
 }
 .r01-scene {
   display: block;
@@ -321,14 +326,12 @@ body {
   aspect-ratio: 780 / 540; /* reserves the box before the SVG paints */
   overflow: visible;
 }
-.r01-scene__shadow {
-  fill: rgba(36, 26, 46, 0.28);
-}
 .r01-hero__copy {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  max-width: 440px;
+  max-width: calc(440px + clamp(0px, 4vw, 64px));
+  padding-left: clamp(0px, 4vw, 64px); /* clears the bigger scene's mat corner */
   margin-bottom: 8vh; /* lifts the wordmark toward the upper third */
 }
 .r01-hero__copy .r01-eyebrow {
@@ -441,7 +444,58 @@ body {
     transform: none;
   }
 }
+/*
+ * Scene cycling (WL-45): Hero.jsx steps through TIMELINE in heroScenes.jsx. Between steps on the
+ * same table the contents lift off (450 ms); between tables the whole scene fades out (450 ms).
+ * A projector beam fades in; coffee steam drifts up on a loop.
+ */
+.r01-scene__fade {
+  animation: r01-fade 400ms ease-out both;
+}
+.r01-scene--out {
+  animation: r01-fade-out 450ms ease-in forwards;
+}
+/* The contents on a table (a game, the coffee cups) lift off before the next ones drop in. */
+.r01-lift {
+  animation: r01-lift 450ms ease-in forwards;
+}
+@keyframes r01-lift {
+  to {
+    transform: translateY(-70px);
+    opacity: 0;
+  }
+}
+@keyframes r01-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.r01-steam {
+  fill: none;
+  stroke: var(--r01-muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: r01-steam 2.2s ease-in-out 1.1s infinite;
+}
+@keyframes r01-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  40% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .r01-scene__fade,
+  .r01-scene--out,
+  .r01-lift,
+  .r01-steam,
   .r01-drop,
   .r01-scene__floor,
   .r01-hero__reveal {
@@ -1044,13 +1098,15 @@ a.r01-contact__value {
     padding: 16px 20px 48px;
     gap: 8px;
   }
+  /* Full viewport width (the 20px side padding cancelled), centred, no bleed. */
   .r01-hero__scene {
-    margin: 0 -8px;
-    width: calc(100% + 16px);
+    margin: 0 -20px;
+    width: calc(100% + 40px);
   }
   .r01-hero__copy {
     max-width: none;
     margin-bottom: 0;
+    padding-left: 0;
   }
   .r01-wordmark {
     font-size: clamp(48px, 15vw, 72px);
