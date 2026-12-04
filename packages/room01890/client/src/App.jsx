@@ -12,7 +12,7 @@ import { AnalyticsManager } from "./libraries/Web-Legos/api/analytics.ts";
 import { umamiConfigFor } from "./libraries/Web-Legos/api/umamiRegistry.ts";
 import { MailManager } from "./libraries/Web-Legos/api/mail.ts";
 import { CmsManager } from "./libraries/Web-Legos/api/cms.ts";
-import { configureAuthClient, configureFormsClient } from "./libraries/Web-Legos/api/services.ts";
+import { configureAuthClient, configureEventsClient, configureFormsClient } from "./libraries/Web-Legos/api/services.ts";
 
 // Component Imports
 import { SiteHeader } from "./components/SiteHeader.jsx";
@@ -47,6 +47,8 @@ R01MailManager.addHiddenRecipient("joedobbelaar@gmail.com");
 CmsManager.configure({ site: SITE_SLUG });
 configureAuthClient({ site: SITE_SLUG });
 configureFormsClient({ site: SITE_SLUG });
+// Event tickets (WL-28).
+configureEventsClient({ site: SITE_SLUG });
 
 /** Scroll to the top on page changes, or to #anchor when the URL has one (e.g. "Inquiry" → /#contact). */
 function ScrollManager() {

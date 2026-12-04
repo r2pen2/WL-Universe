@@ -12,6 +12,7 @@ import {
   eventDateParts,
   eventStatus,
   formatEventWhen,
+  isOnSale,
   splitEvents,
 } from "../../libraries/Web-Legos/api/events.js";
 import { ModelEditModal } from "../../libraries/Web-Legos/components/Modals.jsx";
@@ -135,7 +136,15 @@ export function EventCard({ event, onEdit, past = false }) {
         {event.location && <div className="r01-evcard__meta">{event.location}</div>}
         {event.price && <div className="r01-evcard__meta r01-evcard__price">{event.price}</div>}
         <div className="r01-evcard__actions">
-          {!past && <RegisterButton event={event} />}
+          {!past &&
+            (isOnSale(event) ? (
+              // Tickets sold here (WL-28): the event page has the TicketBox and spots left.
+              <Link to={`/events/${event.id}`} className="r01-button r01-button--ink">
+                Get a spot
+              </Link>
+            ) : (
+              <RegisterButton event={event} />
+            ))}
           <Link to={`/events/${event.id}`} className="r01-evcard__more">
             Details
           </Link>

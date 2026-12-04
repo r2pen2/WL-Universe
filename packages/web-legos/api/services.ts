@@ -10,6 +10,11 @@ type ServiceOptions = {
   apiKey?: string;
 };
 
+type ClientBehavior = {
+  /** False for services with public endpoints (wl-events): requests go out without an API key. */
+  requireApiKey?: boolean;
+};
+
 function readEnv(name: string): string {
   const value = (process.env as Record<string, string | undefined>)[name];
   return typeof value === "string" ? value : "";
@@ -33,6 +38,7 @@ export class WlServiceClient {
   private readonly configPath: string;
   private readonly defaultUrl: string;
   private readonly envPrefix: string;
+  private readonly requireApiKey: boolean;
 
   constructor(
     envPrefix: string,
@@ -40,8 +46,10 @@ export class WlServiceClient {
     configPath: string,
     defaultUrl: string,
     options: ServiceOptions = {},
+    behavior: ClientBehavior = {},
   ) {
     this.envPrefix = envPrefix;
+    this.requireApiKey = behavior.requireApiKey !== false;
     this.windowKey = windowKey;
     this.configPath = configPath;
     this.defaultUrl = defaultUrl;
@@ -78,7 +86,7 @@ export class WlServiceClient {
   private async ensureConfig() {
     if (this.configLoaded) return;
     this.configLoaded = true;
-    if (this.apiKey && this.site) return;
+    if ((this.apiKey || !this.requireApiKey) && this.site) return;
     try {
       const response = await fetch(this.configPath, {
         headers: { Accept: "application/json" },
@@ -105,11 +113,11 @@ export class WlServiceClient {
     if (!this.site) {
       throw new Error(`WlServiceClient(${this.envPrefix}): site is not configured`);
     }
-    if (!this.apiKey) {
+    if (!this.apiKey && this.requireApiKey) {
       throw new Error(`WlServiceClient(${this.envPrefix}): API key is not configured`);
     }
     const headers = new Headers(init.headers || {});
-    if (!headers.has("Authorization")) {
+    if (this.apiKey && !headers.has("Authorization")) {
       headers.set("Authorization", `Bearer ${this.apiKey}`);
     }
     if (!headers.has("X-WL-Site")) {
@@ -156,4 +164,71 @@ export function getFormsClient(): WlServiceClient {
 
 export function configureFormsClient(options: ServiceOptions) {
   return getFormsClient().configure(options);
+}
+
+let eventsShared: WlServiceClient | null = null;
+
+/**
+ * wl-events (WL-28): event ticket availability and Stripe Checkout. Its site endpoints are public,
+ * so it needs no API key; the site comes from `configureEventsClient({ site })` or `window.__WL_EVENTS__`.
+ */
+export function getEventsClient(): WlServiceClient {
+  if (!eventsShared) {
+    eventsShared = new WlServiceClient(
+      "WL_EVENTS",
+      "__WL_EVENTS__",
+      "/wl-events-config",
+      "https://wl-events.joed.dev",
+      {},
+      { requireApiKey: false },
+    );
+  }
+  return eventsShared;
+}
+
+export function configureEventsClient(options: ServiceOptions) {
+  return getEventsClient().configure(options);
+}
+
+export type EventAvailability = {
+  ok: boolean;
+  onSale: boolean;
+  /** Why it isn't on sale: "status", "no-price", "no-start", "started", "sold-out" or "not-connected". */
+  reason: string | null;
+  ticketPrice: number | null;
+  capacity: number | null;
+  taken: number;
+  /** Spots left, or null when the event has no capacity. */
+  left: number | null;
+  /** Most spots one purchase can take: min(4, left). */
+  maxQuantity: number;
+};
+
+/** GET /v1/events/:site/:eventId/availability on wl-events. */
+export async function fetchEventAvailability(eventId: string): Promise<EventAvailability> {
+  const client = getEventsClient();
+  const res = await client.fetch(`/v1/events/${encodeURIComponent(client.site)}/${encodeURIComponent(eventId)}/availability`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+  return body as EventAvailability;
+}
+
+/**
+ * POST /v1/checkout on wl-events: holds the spots and returns the Stripe Checkout URL to send the
+ * visitor to. Rejects with the service's message (sold out, not on sale, ...) on failure.
+ */
+export async function startEventCheckout(input: { eventId: string; quantity: number; name: string; email: string }): Promise<string> {
+  const client = getEventsClient();
+  const res = await client.fetch("/v1/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...input,
+      site: client.site,
+      returnOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body?.url) throw new Error(body?.error || `HTTP ${res.status}`);
+  return body.url as string;
 }

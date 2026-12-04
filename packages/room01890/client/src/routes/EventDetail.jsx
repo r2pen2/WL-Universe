@@ -1,20 +1,20 @@
 import { useContext, useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnalyticsManager } from "../libraries/Web-Legos/api/analytics.ts";
 import { cmsAssetUrl } from "../libraries/Web-Legos/api/cms.ts";
 import { eventParagraphs, eventStatus, formatEventWhen } from "../libraries/Web-Legos/api/events.js";
-import {
-  EditEventButton,
-  EventStatusBadge,
-  RegisterButton,
-  useEventEditor,
-  useEvents,
-} from "../components/events/Events.jsx";
+import { EditEventButton, EventStatusBadge, useEventEditor, useEvents } from "../components/events/Events.jsx";
+import TicketBox from "../components/events/TicketBox.jsx";
 import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
 
-/** /events/:id: one event's photo, details and description, and its "Register" link. */
+/**
+ * /events/:id: one event's photo, details and description, and its TicketBox ("Get a spot", or the
+ * "Register" link). Stripe Checkout sends a buyer back with ?registered=<session id> (WL-28).
+ */
 export default function EventDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const registered = Boolean(searchParams.get("registered"));
   const { analyticsManager } = useContext(AnalyticsManager.Context);
   const { all, loaded, isAdmin } = useEvents();
   const { modal, openEdit } = useEventEditor();
@@ -44,6 +44,12 @@ export default function EventDetail() {
       {loaded && !event && (
         <div className="r01-evdetail__missing">
           We couldn't find that event. <Link to="/events">See all events</Link>
+        </div>
+      )}
+
+      {registered && (
+        <div className="r01-tickets__done" role="status">
+          You're in! Check your email for your confirmation.
         </div>
       )}
 
@@ -86,7 +92,7 @@ export default function EventDetail() {
               ))}
             </div>
             <div className="r01-evcard__actions">
-              <RegisterButton event={event} />
+              <TicketBox event={event} />
               <EditEventButton event={event} onEdit={openEdit} />
             </div>
           </div>

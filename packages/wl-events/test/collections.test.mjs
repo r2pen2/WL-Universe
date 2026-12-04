@@ -39,3 +39,16 @@ test("no lib file names a Firestore collection except through lib/collections.js
     }
   }
 });
+
+test("wl-cms /site-models refuses wl-events' private collections, so the public CMS key can't read buyers [R5.3, R4.1]", () => {
+  const { isPrivateCollection } = require("../../wl-cms/routes/models.js");
+  const c = require("../lib/collections.js");
+  for (const fn of [c.registrationsCollection, c.countersCollection, c.stripeEventsCollection]) {
+    const full = fn(site);
+    const logical = full.replace(/-R01$/, "");
+    assert.equal(isPrivateCollection(full), true, full);
+    assert.equal(isPrivateCollection(logical), true, logical);
+    assert.equal(isPrivateCollection(`qa-pr-140-${full}`), true);
+  }
+  assert.equal(isPrivateCollection("events"), false, "events stay editable in the CMS");
+});

@@ -26,7 +26,7 @@ Don't start until Joe has approved the spec.
 - [x] **10. Deploy.** Add `deploy/compose/wl-events.yml` and `.env.example`, and a publish step that merges the
   GitHub secrets and `WL_EVENTS_ACCOUNTS_JSON` into `wl-events.env`. Register the app in the catalog and QA
   scripts. Don't hand-edit the host. [R6.1, R6.2]
-- [ ] **11. Site UI.** Add `getEventsClient()` in web-legos services. Build `TicketBox` (replacing `RegisterButton`
+- [x] **11. Site UI.** Add `getEventsClient()` in web-legos services. Build `TicketBox` (replacing `RegisterButton`
   when a ticket price is set), add the "You're in" state on `EventDetail`, and add the README and Storybook entry if
   `TicketBox` goes into web-legos. [R2.1, R2.4, R3.5]
 - [ ] **12. End-to-end in test mode** on the QA preview: a test connected account, a purchase with card 4242, the
