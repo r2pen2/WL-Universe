@@ -80,7 +80,7 @@ jobs:
 
       - name: Open PR with catalog update
         if: ${{ !inputs.dry_run }}
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "Provision Stripe billing for ${{ inputs.site_ids || inputs.site_id }}"
           branch: "billing/provision-${{ steps.slug.outputs.slug }}-${{ github.run_id }}"
