@@ -29,7 +29,7 @@ Don't start until Joe has approved the spec.
 - [x] **11. Site UI.** Add `getEventsClient()` in web-legos services. Build `TicketBox` (replacing `RegisterButton`
   when a ticket price is set), add the "You're in" state on `EventDetail`, and add the README and Storybook entry if
   `TicketBox` goes into web-legos. [R2.1, R2.4, R3.5]
-- [ ] **12. Integration tests on the QA preview** (replaces the manual end-to-end test in test mode, per Joe,
+- [x] **12. Integration tests on the QA preview** (replaces the manual end-to-end test in test mode, per Joe,
   4 Dec 2026): `tests/integration/wl-events.integration.test.mjs` checks the services against each other over
   HTTP (wl-events health, an event written through wl-cms and read by wl-events, checkout validation and its
   documented answer for the preview's Stripe configuration with the hold released, webhook signature refusal,
