@@ -1,4 +1,5 @@
 import { Header, Image, Text } from "../Wl.jsx";
+import { UpcomingEvents } from "../events/Events.jsx";
 
 const EVENTS = [
   { key: "meeting", image: "event-meeting-image" },
@@ -19,7 +20,7 @@ function EventCard({ eventKey, image, index }) {
   );
 }
 
-/** "Events & Games": three staggered cards (one column on mobile). */
+/** "Events & Games": three staggered cards (one column on mobile), then the next few upcoming events. */
 export function EventsGames() {
   return (
     <section id="events" className="r01-events">
@@ -29,6 +30,7 @@ export function EventsGames() {
           <EventCard key={e.key} eventKey={e.key} image={e.image} index={index} />
         ))}
       </div>
+      <UpcomingEvents />
     </section>
   );
 }

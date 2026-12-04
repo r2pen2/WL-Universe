@@ -19,6 +19,8 @@ import { SiteHeader } from "./components/SiteHeader.jsx";
 import { SiteFooter } from "./components/SiteFooter.jsx";
 import Home from "./routes/Home.jsx";
 import BookOnline from "./routes/BookOnline.jsx";
+import Events from "./routes/Events.jsx";
+import EventDetail from "./routes/EventDetail.jsx";
 import { EditPermissionsProvider } from "./api/permissions.jsx";
 
 export const SITE_SLUG = "room01890";
@@ -29,8 +31,8 @@ export const CurrentSignInContext = createContext();
 /** Context to keep track whether we're running tests right now */
 export const TestingContext = createContext();
 
-/** Site AuthenticationManager */
-const authenticationManager = new AuthenticationManager(firebaseConfig, new WLPermissionsConfig());
+/** Site AuthenticationManager. "events" lets a user add and edit events (wl-cms "events" models). */
+const authenticationManager = new AuthenticationManager(firebaseConfig, new WLPermissionsConfig({ events: "events" }));
 authenticationManager.initialize();
 
 /** Site AnalyticsManager */
@@ -105,6 +107,8 @@ export function App(props) {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/book-online" element={<BookOnline />} />
+              <Route path="/events" element={<Events />} />
+              <Route path="/events/:id" element={<EventDetail />} />
               <Route path="*" element={<Home />} />
             </Routes>
           </main>

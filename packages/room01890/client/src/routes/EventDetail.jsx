@@ -1,0 +1,97 @@
+import { useContext, useEffect } from "react";
+import { Link, useParams } from "react-router-dom";
+import { AnalyticsManager } from "../libraries/Web-Legos/api/analytics.ts";
+import { cmsAssetUrl } from "../libraries/Web-Legos/api/cms.ts";
+import { eventParagraphs, eventStatus, formatEventWhen } from "../libraries/Web-Legos/api/events.js";
+import {
+  EditEventButton,
+  EventStatusBadge,
+  RegisterButton,
+  useEventEditor,
+  useEvents,
+} from "../components/events/Events.jsx";
+import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
+
+/** /events/:id: one event's photo, details and description, and its "Register" link. */
+export default function EventDetail() {
+  const { id } = useParams();
+  const { analyticsManager } = useContext(AnalyticsManager.Context);
+  const { all, loaded, isAdmin } = useEvents();
+  const { modal, openEdit } = useEventEditor();
+
+  const found = all.find((e) => e.id === id);
+  // Drafts are only visible to admins.
+  const event = found && (isAdmin || eventStatus(found) !== "draft") ? found : null;
+
+  useEffect(() => {
+    document.title = `${event?.title || "Event"} | Room 01890`;
+  }, [event?.title]);
+  useEffect(() => {
+    analyticsManager?.logPageView("event");
+  }, [analyticsManager]);
+
+  return (
+    <section className="r01-evpage">
+      {modal}
+      <nav aria-label="Breadcrumbs" className="r01-breadcrumb">
+        <Link to="/">Home</Link>
+        <BreadcrumbChevron className="r01-breadcrumb__chevron" aria-hidden="true" />
+        <Link to="/events">Events</Link>
+        <BreadcrumbChevron className="r01-breadcrumb__chevron" aria-hidden="true" />
+        <span aria-current="page">{event?.title || "Event"}</span>
+      </nav>
+
+      {loaded && !event && (
+        <div className="r01-evdetail__missing">
+          We couldn't find that event. <Link to="/events">See all events</Link>
+        </div>
+      )}
+
+      {event && (
+        <article className="r01-evdetail">
+          {event.image && (
+            <div className="r01-evdetail__media">
+              <img src={cmsAssetUrl(event.image)} alt="" className="r01-cover" />
+            </div>
+          )}
+          <div className="r01-evdetail__body">
+            <EventStatusBadge event={event} />
+            <h1 className="r01-evdetail__title">{event.title || "Untitled event"}</h1>
+            <dl className="r01-evdetail__facts">
+              <dt>When</dt>
+              <dd>{formatEventWhen(event)}</dd>
+              {event.location && (
+                <>
+                  <dt>Where</dt>
+                  <dd>{event.location}</dd>
+                </>
+              )}
+              {event.price && (
+                <>
+                  <dt>Price</dt>
+                  <dd>{event.price}</dd>
+                </>
+              )}
+              {Number(event.capacity) > 0 && (
+                <>
+                  <dt>Spots</dt>
+                  <dd>{event.capacity}</dd>
+                </>
+              )}
+            </dl>
+            <hr className="r01-service__rule" />
+            <div className="r01-evdetail__description">
+              {eventParagraphs(event).map((paragraph, i) => (
+                <p key={i}>{paragraph}</p>
+              ))}
+            </div>
+            <div className="r01-evcard__actions">
+              <RegisterButton event={event} />
+              <EditEventButton event={event} onEdit={openEdit} />
+            </div>
+          </div>
+        </article>
+      )}
+    </section>
+  );
+}

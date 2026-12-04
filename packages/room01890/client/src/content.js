@@ -34,6 +34,12 @@ export const TEXT = {
   "event-networking-text":
     "Connect with a consultant to help plan an event or colaboration. A relaxed environment designed to foster meaningful professional relationships.",
 
+  // Upcoming events (wl-cms "events" models; home strip, /events and /events/:id)
+  "events-upcoming-header": "Upcoming Events",
+  "events-page-header": "Upcoming Events",
+  "events-page-text": "Tournaments, game nights and gatherings at Room 01890.",
+  "events-empty-text": "No upcoming events right now. Check back soon!",
+
   // Our Space
   "our-space-header": "Our Space",
   "our-space-text": "Our space blends professional consulting with a refined atmosphere for meetings and socializing",
