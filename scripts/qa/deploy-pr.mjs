@@ -66,7 +66,8 @@ function sh(script) {
   run("bash", ["-lc", script]);
 }
 
-function ensureQaEnv(app) {
+function ensureQaEnv(app, pr) {
+  if (app === "wl-events") ensurePrEnv(app, pr);
   const dest = path.join(QA_ENV_DIR, `${app}.env`);
   const example = path.join(repoRoot, "deploy/qa/env", `${app}.env.example`);
   sh(`sudo mkdir -p ${JSON.stringify(QA_ENV_DIR)}`);
@@ -81,6 +82,19 @@ function ensureQaEnv(app) {
   sh(`sudo chmod 640 ${JSON.stringify(dest)}`);
   console.log(`env seeded: ${dest}`);
   return dest;
+}
+
+/**
+ * The PR's own env file for wl-events (generate-compose lists it after the shared one). The QA
+ * deploy's "wl-events Stripe test settings" step normally writes it first
+ * (scripts/qa/wl-events-qa-env.mjs); an empty one keeps compose from failing when it didn't run.
+ */
+function ensurePrEnv(app, pr) {
+  const file = path.join(QA_ENV_DIR, `pr-${pr}`, `${app}.env`);
+  sh(
+    `sudo mkdir -p ${JSON.stringify(path.dirname(file))} && sudo chmod 700 ${JSON.stringify(path.dirname(file))} && ` +
+      `if ! sudo test -f ${JSON.stringify(file)}; then sudo sh -c 'umask 077; : > ${file}'; echo "empty PR env created: ${file}"; fi`,
+  );
 }
 
 function ensureAssets(pr, app) {
@@ -225,7 +239,7 @@ function deployOne({ pr, app, owner, sha }) {
     // The catalog reads live prod CMS content with a read-only key (writes get 403 from wl-cms).
     sh(`sudo bash ${JSON.stringify(path.join(repoRoot, "scripts/glados/provision-cms-read-key.sh"))}`);
   }
-  ensureQaEnv(app);
+  ensureQaEnv(app, pr);
   ensureServiceAccount(app);
   ensureAssets(pr, app);
   const tag = imageTagFor(pr, app, owner);

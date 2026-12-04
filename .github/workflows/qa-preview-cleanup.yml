@@ -24,13 +24,16 @@ jobs:
 
       # Tears down the PR's containers, deletes its clone of prod data (qa-pr-<n>- Firestore
       # collections and its copy of the CMS files under app-assets/qa/pr-<n>), then sweeps the
-      # same for any other closed PR whose cleanup didn't finish.
+      # same for any other closed PR whose cleanup didn't finish. Also deletes the PR's wl-events
+      # Stripe webhook endpoint and per-PR env file.
       - name: Compose down, delete cloned data, sweep closed PRs
         env:
           PR: ${{ github.event.pull_request.number }}
           OWNER: ${{ github.repository_owner }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          # Test key only: deletes the PR's wl-events Stripe webhook endpoint (wl-events-qa-env.mjs).
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
         run: |
           set -euo pipefail
           # Open PRs keep their previews. If GitHub can't be asked, skip the sweep rather than

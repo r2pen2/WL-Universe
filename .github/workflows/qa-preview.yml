@@ -134,6 +134,17 @@ jobs:
           # compose pull runs via sudo; login must be for root's docker config
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      # wl-events previews (wl-events or a site that sells tickets changed) get Stripe test-mode
+      # settings from GitHub secrets: the sdet test connected account, a Connect webhook endpoint for
+      # this PR's host, and its signing secret, in a root-only per-PR env file. Nothing is printed;
+      # a live key is refused. Does nothing for other PRs. See scripts/qa/wl-events-qa-env.mjs.
+      - name: wl-events Stripe test settings
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+        run: node scripts/qa/wl-events-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
+
       - name: Deploy QA stacks
         id: deploy
         env:
