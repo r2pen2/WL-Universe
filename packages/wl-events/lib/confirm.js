@@ -2,6 +2,7 @@
 // registration. sendEmail is a copy of site-billing/lib/taxReport.js sendEmail (WL-28 design, copy).
 const { registrationsCollection } = require("./collections");
 const { readEvent, formatEventWhen } = require("./events");
+const { readSettings, policyText } = require("./settings");
 const logger = require("./logger");
 
 /** A send claimed this long ago without finishing is treated as abandoned and may be retried. */
@@ -27,8 +28,12 @@ const escapeHtml = (s) =>
 const usd = (cents, currency = "usd") =>
   (Number(cents) / 100).toLocaleString("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() });
 
-/** { site, to, subject, text, html } for a paid registration. */
-function buildConfirmationEmail(site, event, reg) {
+/**
+ * { site, to, subject, text, html } for a paid registration. `settings` is the site's storefront
+ * settings (WL-40): their cancellation policy is added as a last paragraph only when it's set.
+ */
+function buildConfirmationEmail(site, event, reg, settings = null) {
+  const policy = policyText(settings);
   const title = event?.title || "your event";
   const spots = `${reg.quantity} ${Number(reg.quantity) === 1 ? "spot" : "spots"}`;
   const rows = [
@@ -47,6 +52,7 @@ function buildConfirmationEmail(site, event, reg) {
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
+    ...(policy ? [policy, ""] : []),
     `${site.displayName}`,
   ].join("\n");
   const html =
@@ -55,6 +61,7 @@ function buildConfirmationEmail(site, event, reg) {
     `<table cellpadding="6" style="border-collapse:collapse">${rows
       .map(([k, v]) => `<tr><td style="color:#555">${escapeHtml(k)}</td><td><b>${escapeHtml(v)}</b></td></tr>`)
       .join("")}</table>` +
+    (policy ? `<p style="white-space:pre-line">${escapeHtml(policy)}</p>` : "") +
     `<p>${escapeHtml(site.displayName)}</p>`;
   return { site: site.mailSite, to: reg.email, subject, text, html };
 }
@@ -87,7 +94,8 @@ async function sendConfirmationOnce(db, site, registrationId, { env = process.en
 
   try {
     const event = await readEvent(db, site, claim.reg.eventId);
-    await sendEmail(buildConfirmationEmail(site, event, claim.reg), { env, fetchImpl });
+    const settings = await readSettings(db, site);
+    await sendEmail(buildConfirmationEmail(site, event, claim.reg, settings), { env, fetchImpl });
   } catch (error) {
     await ref.update({ confirmationClaimedAt: null, confirmationError: error.message.slice(0, 300) }).catch(() => {});
     logger.error("confirmation_failed", { site: site.slug, registrationId, error: error.message });

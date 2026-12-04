@@ -5,6 +5,8 @@ const { cmsCollection } = require("../../server-legos/cmsCollections");
 
 /** The site's events, as wl-cms stores v2 models: events-<siteKey>. */
 const eventsCollection = (site) => cmsCollection(`events-${site.siteKey}`);
+/** The storefront settings record (WL-40), written by admins through wl-cms: storefrontSettings-<siteKey>. */
+const settingsCollection = (site) => cmsCollection(`storefrontSettings-${site.siteKey}`);
 /** One document per checkout (a hold that becomes paid or expired). */
 const registrationsCollection = (site) => cmsCollection(`registrations-${site.siteKey}`);
 /** One document per event: { held, paid } spot counts, so a hold reads a single document. */
@@ -12,4 +14,4 @@ const countersCollection = (site) => cmsCollection(`eventCounters-${site.siteKey
 /** Stripe event ids already handled (webhook idempotency, R4.2). */
 const stripeEventsCollection = (site) => cmsCollection(`stripeEvents-${site.siteKey}`);
 
-module.exports = { eventsCollection, registrationsCollection, countersCollection, stripeEventsCollection };
+module.exports = { eventsCollection, settingsCollection, registrationsCollection, countersCollection, stripeEventsCollection };

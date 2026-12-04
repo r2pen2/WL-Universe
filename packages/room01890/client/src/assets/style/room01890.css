@@ -1601,3 +1601,82 @@ a.r01-contact__value {
   border-left: 4px solid var(--r01-red);
   font-size: 18px;
 }
+
+/* Storefront settings (WL-40): /admin/storefront, admins only */
+.r01-tickets__policy {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--r01-slate);
+  white-space: pre-line;
+  max-width: 480px;
+}
+.r01-store__checking {
+  max-width: 960px;
+  margin: 96px auto;
+  text-align: center;
+  font-size: 18px;
+  color: var(--r01-slate);
+}
+.r01-store__section {
+  max-width: 960px;
+  margin: 56px auto 0;
+  padding: 32px clamp(20px, 3vw, 40px);
+  background: var(--r01-white);
+  border: 1px solid var(--r01-cloud);
+}
+.r01-store .r01-store__heading {
+  font-size: clamp(24px, 2.5vw, 32px);
+  line-height: 1.2;
+  margin-bottom: 24px;
+}
+.r01-store__fact {
+  display: contents;
+}
+.r01-store__policy {
+  white-space: pre-line;
+}
+.r01-store__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 24px;
+}
+.r01-store__empty {
+  color: var(--r01-slate);
+  font-size: 17px;
+}
+.r01-store__offerings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.r01-store__offering {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--r01-cloud);
+}
+.r01-store__offering--inactive {
+  opacity: 0.55;
+}
+.r01-store__offering-name {
+  display: block;
+  font-family: var(--r01-display);
+  font-size: 20px;
+}
+.r01-store__offering-meta,
+.r01-store__offering-description {
+  font-size: 16px;
+  margin-top: 4px;
+}
+.r01-store__offering-meta {
+  color: var(--r01-slate);
+}
+.r01-store__offering-description {
+  white-space: pre-line;
+}

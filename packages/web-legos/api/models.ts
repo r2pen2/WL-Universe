@@ -299,3 +299,171 @@ export class WLEvent extends SiteModel {
     return e;
   }
 }
+
+/**
+ * Storefront-wide settings for a site that sells time in a room (WL-40): opening hours, closed
+ * dates, the cancellation and refund policy, and default capacities. One record, stored in the
+ * "storefrontSettings" collection (per siteKey on v2-model sites: storefrontSettings-R01). Helpers in
+ * ./storefront.js.
+ *
+ * - `hoursMon` … `hoursSun`: "HH:MM-HH:MM" in America/New_York; empty means closed that day.
+ * - `closedDates`: one "YYYY-MM-DD" per line.
+ * - `cancellationPolicy`: shown on event pages and in confirmation emails; empty means not shown.
+ */
+export class WLStorefrontSettings extends StaticSiteModel {
+
+  constructor() { super("storefrontSettings", "Storefront settings") }
+
+  /** The id a new record is saved under, so there's only ever one. */
+  static DOCUMENT_ID = "storefront";
+
+  editText = "Edit settings"
+
+  booleans = {}
+  images = {}
+  numbers = {
+    defaultLessonCapacity: 8,
+    roomCapacityTables: 8,
+    roomCapacityRows: 15,
+  }
+  shortStrings = {
+    hoursMon: "",
+    hoursTue: "",
+    hoursWed: "",
+    hoursThu: "",
+    hoursFri: "",
+    hoursSat: "",
+    hoursSun: "",
+  }
+  longStrings = {
+    closedDates: "",
+    cancellationPolicy: "",
+  }
+
+  /** Editor hints for ModelEditModal. */
+  fieldLabels = {
+    hoursMon: "Monday hours (e.g. 10:00-18:00; empty = closed)",
+    hoursTue: "Tuesday hours",
+    hoursWed: "Wednesday hours",
+    hoursThu: "Thursday hours",
+    hoursFri: "Friday hours",
+    hoursSat: "Saturday hours",
+    hoursSun: "Sunday hours",
+    closedDates: "Closed dates (one per line, e.g. 2027-12-25)",
+    cancellationPolicy: "Cancellation and refund policy (empty = not shown)",
+    defaultLessonCapacity: "Default lesson capacity (spots)",
+    roomCapacityTables: "Room capacity at tables",
+    roomCapacityRows: "Room capacity in rows",
+  }
+
+  fillConstantExampleData() {
+    for (const day of ["hoursTue", "hoursWed", "hoursThu", "hoursFri", "hoursSat"]) {
+      this.shortStrings[day] = "10:00-18:00";
+    }
+    this.longStrings.closedDates = "2027-12-25\n2028-01-01";
+    this.longStrings.cancellationPolicy = "Full refund up to 48 hours before the start time.";
+    return this;
+  }
+
+  static examples = {
+    default: (new WLStorefrontSettings()).fillConstantExampleData().toFirestore(),
+  }
+
+  /** Missing fields keep their defaults. With no stored record, the id is DOCUMENT_ID (so saving creates it). */
+  fromFirestore(data: any) : WLStorefrontSettings {
+    const s = new WLStorefrontSettings();
+    const d = data || {};
+    s.id = d.id || WLStorefrontSettings.DOCUMENT_ID;
+    for (const key of Object.keys(s.shortStrings)) {
+      s.shortStrings[key] = typeof d[key] === "string" ? d[key] : s.shortStrings[key];
+    }
+    for (const key of Object.keys(s.longStrings)) {
+      s.longStrings[key] = typeof d[key] === "string" ? d[key] : s.longStrings[key];
+    }
+    for (const key of Object.keys(s.numbers)) {
+      const n = d[key];
+      s.numbers[key] = typeof n === "number" && Number.isFinite(n) ? n : s.numbers[key];
+    }
+    return s;
+  }
+}
+
+/**
+ * Something people book by time (WL-40), e.g. "Consultation" or "Space rental". Stored in the
+ * "offerings" collection (offerings-R01). Booking them is WL-39; WL-40 only stores and lists them.
+ *
+ * - `price`: US dollars, optional (empty means free or "contact me"); `priceUnit`: per booking | per hour.
+ * - `defaultMinutes`: default length; `usesRoom`: whether it takes the room; `active`: currently offered.
+ */
+export class WLOffering extends SiteModel {
+
+  constructor() { super("offerings", "Offering") }
+
+  booleans = {
+    usesRoom: false,
+    active: true,
+  }
+  images = {}
+  numbers = {
+    price: null,
+    defaultMinutes: 60,
+    order: null,
+  }
+  shortStrings = {
+    name: "",
+    priceUnit: "per booking",
+  }
+  longStrings = {
+    description: "",
+  }
+
+  static PRICE_UNITS = ["per booking", "per hour"];
+
+  /** Editor hints for ModelEditModal. */
+  fieldLabels = {
+    name: "Name",
+    priceUnit: "Price unit (per booking or per hour)",
+    description: "Description",
+    price: "Price in USD (leave empty for free or \"contact me\")",
+    defaultMinutes: "Default length (minutes)",
+    order: "Order",
+    usesRoom: "Uses the room",
+    active: "Currently offered",
+  }
+  /** Number fields that take decimals (ModelEditModal parses the rest as whole numbers). */
+  numberDecimals = {
+    price: true,
+  }
+  shortStringOptions = {
+    priceUnit: WLOffering.PRICE_UNITS,
+  }
+
+  fillConstantExampleData() {
+    this.shortStrings.name = "Consultation";
+    this.longStrings.description = "An hour with Heidi to plan your event or lessons.";
+    this.numbers.price = 75;
+    this.shortStrings.priceUnit = "per hour";
+    this.numbers.defaultMinutes = 60;
+    this.numbers.order = 1;
+    return this;
+  }
+
+  static examples = {
+    default: (new WLOffering()).fillConstantExampleData().toFirestore(),
+  }
+
+  fromFirestore(data: any) : WLOffering {
+    const o = new WLOffering();
+    const d = data || {};
+    o.id = d.id ?? null;
+    o.shortStrings.name = d.name ?? "";
+    o.shortStrings.priceUnit = WLOffering.PRICE_UNITS.includes(d.priceUnit) ? d.priceUnit : "per booking";
+    o.longStrings.description = d.description ?? "";
+    o.numbers.price = typeof d.price === "number" && Number.isFinite(d.price) ? d.price : null;
+    o.numbers.defaultMinutes = typeof d.defaultMinutes === "number" ? d.defaultMinutes : o.numbers.defaultMinutes;
+    o.numbers.order = d.order ?? null;
+    o.booleans.usesRoom = d.usesRoom === true;
+    o.booleans.active = d.active !== false;
+    return o;
+  }
+}

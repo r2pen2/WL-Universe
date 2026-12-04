@@ -16,6 +16,7 @@ const { getDbForSite } = require("./lib/firebase");
 const { resolveSiteMiddleware } = require("./lib/context");
 const { keyProblem } = require("./lib/stripe-client");
 const { readEvent, saleStatus, eventCapacity, ticketPriceCents, SALE_MESSAGES } = require("./lib/events");
+const { readSettings, policyText } = require("./lib/settings");
 const { spotsFor, sweepStaleHolds } = require("./lib/holds");
 const { MAX_QUANTITY, createCheckout } = require("./lib/checkout");
 const { constructEvent, handleConnectEvent } = require("./lib/webhooks");
@@ -114,6 +115,20 @@ app.get("/v1/events/:site/:eventId/availability", publicLimiter, resolveSiteMidd
   } catch (error) {
     logger.error("availability_failed", { site: site.slug, error: error.message });
     return res.status(500).json({ ok: false, error: "Couldn't check availability." });
+  }
+});
+
+/**
+ * The site's storefront settings as wl-events reads them (WL-40): { ok, policy }, the cancellation
+ * policy only ("" when none), which the site shows publicly anyway. Hours stay internal until WL-39.
+ */
+app.get("/v1/settings/:site", publicLimiter, resolveSiteMiddleware, async (req, res) => {
+  try {
+    const settings = await readSettings(req.wlDb, req.wlSite);
+    return res.status(200).json({ ok: true, policy: policyText(settings) });
+  } catch (error) {
+    logger.error("settings_failed", { site: req.wlSite.slug, error: error.message });
+    return res.status(500).json({ ok: false, error: "Couldn't read the storefront settings." });
   }
 });
 

@@ -21,6 +21,7 @@ import Home from "./routes/Home.jsx";
 import BookOnline from "./routes/BookOnline.jsx";
 import Events from "./routes/Events.jsx";
 import EventDetail from "./routes/EventDetail.jsx";
+import StorefrontSettings from "./routes/StorefrontSettings.jsx";
 import { EditPermissionsProvider } from "./api/permissions.jsx";
 
 export const SITE_SLUG = "room01890";
@@ -111,6 +112,7 @@ export function App(props) {
               <Route path="/book-online" element={<BookOnline />} />
               <Route path="/events" element={<Events />} />
               <Route path="/events/:id" element={<EventDetail />} />
+              <Route path="/admin/storefront" element={<StorefrontSettings />} />
               <Route path="*" element={<Home />} />
             </Routes>
           </main>

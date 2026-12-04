@@ -40,6 +40,13 @@ export const TEXT = {
   "events-page-text": "Tournaments, game nights and gatherings at Room 01890.",
   "events-empty-text": "No upcoming events right now. Check back soon!",
 
+  // Storefront settings (WL-40; /admin/storefront, admins only)
+  "storefront-page-header": "Storefront settings",
+  "storefront-page-text": "Opening hours, your cancellation policy, what people can book, and default capacities.",
+  "storefront-hours-header": "Opening hours & policy",
+  "storefront-offerings-header": "Offerings",
+  "storefront-defaults-header": "Defaults",
+
   // Our Space
   "our-space-header": "Our Space",
   "our-space-text": "Our space blends professional consulting with a refined atmosphere for meetings and socializing",
