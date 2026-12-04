@@ -1310,3 +1310,63 @@ a.r01-contact__value {
     gap: 32px;
   }
 }
+
+/* Event tickets (WL-28): TicketBox on /events/:id and the "You're in" note after Stripe Checkout. */
+.r01-tickets {
+  flex-basis: 100%;
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  padding: 20px;
+  background: var(--r01-white);
+  border: 1px solid var(--r01-cloud);
+}
+.r01-tickets__row {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+.r01-tickets__row label {
+  font-size: 16px;
+  color: var(--r01-ink);
+}
+.r01-tickets__row input,
+.r01-tickets__row select {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--r01-mist);
+  background: var(--r01-white);
+  color: var(--r01-navy);
+  min-width: 0;
+}
+.r01-tickets__row input {
+  grid-column: span 2;
+}
+.r01-tickets__row select {
+  width: 80px;
+}
+.r01-tickets__left,
+.r01-tickets__note {
+  font-size: 16px;
+  color: var(--r01-slate);
+}
+.r01-tickets__total {
+  font-size: 18px;
+}
+.r01-tickets__error {
+  color: #8a1c1c;
+  font-size: 16px;
+}
+.r01-tickets .r01-button {
+  justify-self: start;
+}
+.r01-tickets__done {
+  max-width: 960px;
+  margin: 32px auto 0;
+  padding: 16px 20px;
+  background: var(--r01-white);
+  border-left: 4px solid var(--r01-ink);
+  font-size: 18px;
+}

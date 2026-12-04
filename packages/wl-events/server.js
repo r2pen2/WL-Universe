@@ -1,0 +1,214 @@
+// wl-events (WL-28): ticket sales for WL site events through Stripe Checkout on each site owner's
+// connected account. Port 3025, wl-events.joed.dev. Layout follows site-billing/server.js.
+const path = require("path");
+const express = require("express");
+const cors = require("cors");
+const dotenv = require("dotenv");
+const rateLimit = require("express-rate-limit");
+
+dotenv.config({ path: path.join(__dirname, ".env") });
+dotenv.config({ path: path.join(__dirname, "../../deploy/local/.env") });
+
+const { mountLiveness } = require("../server-legos/siteHealth");
+const { requireApiKey } = require("./lib/auth");
+const { getSite, listSites, accountMap } = require("./lib/sites");
+const { getDbForSite } = require("./lib/firebase");
+const { resolveSiteMiddleware } = require("./lib/context");
+const { keyProblem } = require("./lib/stripe-client");
+const { readEvent, saleStatus, eventCapacity, ticketPriceCents, SALE_MESSAGES } = require("./lib/events");
+const { spotsFor, sweepStaleHolds } = require("./lib/holds");
+const { MAX_QUANTITY, createCheckout } = require("./lib/checkout");
+const { constructEvent, handleConnectEvent } = require("./lib/webhooks");
+const { onboardingLink, accountStatus } = require("./lib/connect");
+const logger = require("./lib/logger");
+
+const PORT = Number(process.env.PORT) || 3025;
+const SWEEP_MS = Number(process.env.WL_EVENTS_SWEEP_MS) || 5 * 60 * 1000;
+
+const app = express();
+app.set("trust proxy", 1);
+app.use(cors());
+
+// Stripe webhooks need the raw body for signature verification (R4.2).
+app.post("/v1/webhooks/stripe", express.raw({ type: "application/json" }), async (req, res) => {
+  const signature = req.get("stripe-signature");
+  if (!signature) return res.status(400).json({ ok: false, error: "Missing stripe-signature" });
+  let event;
+  try {
+    event = constructEvent(req.body, signature);
+  } catch (error) {
+    logger.warn("webhook_rejected", { error: error.message });
+    return res.status(error.statusCode || 400).json({ ok: false, error: error.statusCode ? error.message : "Invalid signature" });
+  }
+  try {
+    return res.status(200).json(await handleConnectEvent(event));
+  } catch (error) {
+    // Stripe retries; the event's work is idempotent, so a retry only finishes what failed.
+    logger.error("webhook_failed", { id: event.id, type: event.type, error: error.message });
+    return res.status(500).json({ ok: false, error: "Webhook handling failed" });
+  }
+});
+
+app.use(express.json({ limit: "100kb" }));
+
+mountLiveness(app, "wl-events");
+
+app.get("/health", (_req, res) => {
+  const problem = keyProblem();
+  const accounts = accountMap();
+  res.status(200).json({
+    ok: true,
+    service: "wl-events",
+    stripe: {
+      configured: !problem,
+      ...(problem ? { problem } : {}),
+      webhookSecret: Boolean(process.env.WL_EVENTS_STRIPE_WEBHOOK_SECRET),
+    },
+    mail: Boolean(process.env.SITE_MAIL_API_KEY),
+    sites: listSites().map((slug) => ({
+      site: slug,
+      connected: Boolean(accounts[slug]),
+      firestore: Boolean(getSite(slug).serviceAccountPath),
+    })),
+  });
+});
+
+const limiter = (name, max, windowMs = 15 * 60 * 1000) =>
+  rateLimit({
+    windowMs,
+    max: Number(process.env[name]) || max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { ok: false, error: "Too many requests. Please try again in a few minutes." },
+  });
+const checkoutLimiter = limiter("WL_EVENTS_CHECKOUT_RATE_LIMIT", 20);
+const publicLimiter = limiter("WL_EVENTS_PUBLIC_RATE_LIMIT", 600);
+const opsLimiter = limiter("WL_EVENTS_OPS_RATE_LIMIT", 60);
+
+/** Availability for the event page (R3.5): { onSale, reason, ticketPrice, capacity, taken, left, maxQuantity }. */
+app.get("/v1/events/:site/:eventId/availability", publicLimiter, resolveSiteMiddleware, async (req, res) => {
+  const site = req.wlSite;
+  const db = req.wlDb;
+  try {
+    const event = await readEvent(db, site, req.params.eventId);
+    if (!event) return res.status(404).json({ ok: false, error: "We couldn't find that event." });
+    const now = Date.now();
+    await sweepStaleHolds(db, site, { now, eventId: event.id });
+    const spots = await spotsFor(db, site, event);
+    let { onSale, reason } = saleStatus(event, new Date(now));
+    if (onSale && keyProblem()) [onSale, reason] = [false, "not-connected"];
+    if (onSale && !site.stripeAccount) [onSale, reason] = [false, "not-connected"];
+    if (onSale && spots.left === 0) [onSale, reason] = [false, "sold-out"];
+    const cents = ticketPriceCents(event);
+    return res.status(200).json({
+      ok: true,
+      onSale,
+      reason,
+      message: reason ? SALE_MESSAGES[reason] : null,
+      ticketPrice: cents === null ? null : cents / 100,
+      capacity: eventCapacity(event),
+      taken: spots.taken,
+      left: spots.left,
+      maxQuantity: onSale ? Math.min(MAX_QUANTITY, spots.left ?? MAX_QUANTITY) : 0,
+    });
+  } catch (error) {
+    logger.error("availability_failed", { site: site.slug, error: error.message });
+    return res.status(500).json({ ok: false, error: "Couldn't check availability." });
+  }
+});
+
+/** Without Stripe keys the service still runs; checkout answers a clear 503 before touching anything. */
+function requireStripe(_req, res, next) {
+  if (!keyProblem()) return next();
+  return res.status(503).json({ ok: false, reason: "stripe-not-configured", error: "Online ticket sales aren't available right now." });
+}
+
+/** Start a checkout (R2.2): body { site, eventId, quantity, name, email, returnOrigin? } → { url }. */
+app.post("/v1/checkout", checkoutLimiter, requireStripe, resolveSiteMiddleware, async (req, res) => {
+  try {
+    const result = await createCheckout({ site: req.wlSite, db: req.wlDb, body: req.body });
+    return res.status(200).json({ ok: true, ...result });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    if (status >= 500 && status !== 503) logger.error("checkout_failed", { error: error.message });
+    return res.status(status).json({
+      ok: false,
+      error: status === 500 ? "Something went wrong. Please try again." : error.message,
+      ...(error.reason ? { reason: error.reason } : {}),
+      ...(error.left !== undefined ? { left: error.left } : {}),
+    });
+  }
+});
+
+// Connect onboarding (R5): operator key only.
+function siteParam(req, res, next) {
+  const site = getSite(req.params.site);
+  if (!site) return res.status(404).json({ ok: false, error: `Unknown site '${req.params.site}'` });
+  req.wlSite = site;
+  return next();
+}
+
+app.post("/v1/connect/:site/onboarding-link", opsLimiter, requireApiKey, siteParam, async (req, res) => {
+  try {
+    return res.status(200).json(await onboardingLink(req.wlSite, { createAccount: req.body?.createAccount === true }));
+  } catch (error) {
+    return res.status(error.statusCode || 502).json({ ok: false, error: error.message });
+  }
+});
+
+app.get("/v1/connect/:site/status", opsLimiter, requireApiKey, siteParam, async (req, res) => {
+  try {
+    return res.status(200).json(await accountStatus(req.wlSite));
+  } catch (error) {
+    return res.status(error.statusCode || 502).json({ ok: false, error: error.message });
+  }
+});
+
+// Where Stripe's onboarding sends the site owner back to. Public, plain pages; no account details.
+const page = (title, body) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>` +
+  `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1 style="font-size:1.4rem">${title}</h1><p>${body}</p></body></html>`;
+
+app.get("/v1/connect/:site/return", siteParam, (req, res) => {
+  res
+    .status(200)
+    .type("html")
+    .send(page("Thanks!", `You're done with Stripe for now. If Stripe still needs anything for ${req.wlSite.displayName}, Joe will send you a new link. You can close this tab.`));
+});
+
+app.get("/v1/connect/:site/refresh", siteParam, (_req, res) => {
+  res.status(200).type("html").send(page("This link has expired", "Stripe setup links only work once and expire after a few minutes. Ask Joe for a new one."));
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ ok: false, error: "Not found" });
+});
+
+app.use((err, _req, res, _next) => {
+  logger.error("unhandled_error", { error: err.message });
+  res.status(err.status === 400 ? 400 : 500).json({ ok: false, error: err.status === 400 ? "Bad request" : "Internal server error" });
+});
+
+/** Every few minutes, expire stale holds on every connected site (R3.3, in case a webhook is late). */
+async function sweepAll() {
+  const accounts = accountMap();
+  for (const slug of listSites()) {
+    if (!accounts[slug] || !getSite(slug).serviceAccountPath) continue;
+    try {
+      await sweepStaleHolds(getDbForSite(slug), getSite(slug));
+    } catch (error) {
+      logger.error("sweep_failed", { site: slug, error: error.message });
+    }
+  }
+}
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    const problem = keyProblem();
+    logger.info("wl_events_listening", { port: PORT, stripe: problem ? `off: ${problem}` : "on", sites: Object.keys(accountMap()) });
+    setInterval(sweepAll, SWEEP_MS).unref?.();
+  });
+}
+
+module.exports = app;
+module.exports.sweepAll = sweepAll;

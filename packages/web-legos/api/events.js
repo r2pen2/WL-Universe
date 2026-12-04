@@ -4,6 +4,10 @@
  * Times are stored as the wall-clock value of a datetime-local input ("2027-01-15T19:00"), with no
  * time zone: an event is at 7 PM where it happens. They're read in the visitor's time zone, which for
  * a local venue is the same one.
+ *
+ * Ticket sales (WL-28) don't use the visitor's time zone: `isOnSale()` reads start times in the
+ * venue's zone (America/New_York), because the wl-events service runs in UTC and shares this file.
+ * Keep this file free of imports: wl-events loads it with plain Node (deploy/docker/wl-events.Dockerfile).
  */
 
 /** Statuses an event can have. Anything else (or nothing) counts as "open". */
@@ -99,4 +103,83 @@ export function canRegister(event, now = new Date()) {
   if (!event?.registerUrl || eventStatus(event) !== "open") return false;
   const over = eventOver(event);
   return !over || over > now;
+}
+
+/** The time zone event times are written in, for ticket sales (WL-28, assumption A4). */
+export const EVENT_TIME_ZONE = "America/New_York";
+
+/** Minutes that `timeZone` is ahead of UTC at the instant `ms`. */
+function zoneOffsetMinutes(ms, timeZone) {
+  const parts = {};
+  for (const p of new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  }).formatToParts(new Date(ms))) {
+    parts[p.type] = Number(p.value);
+  }
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+  return Math.round((asUtc - Math.floor(ms / 60000) * 60000) / 60000);
+}
+
+/**
+ * Reads a stored datetime-local value as wall-clock time in `timeZone` (default America/New_York),
+ * whatever zone this code runs in. A time skipped by the spring DST change reads as the hour after;
+ * a repeated autumn time reads as its first (daylight) occurrence.
+ * @returns {Date|null}
+ */
+export function parseEventTimeInZone(value, timeZone = EVENT_TIME_ZONE) {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(value).trim());
+  if (!match) return null;
+  const [, y, mo, d, h = "0", mi = "0"] = match;
+  const wall = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi));
+  if (isNaN(wall)) return null;
+  // The zone's offsets a day either side; a DST change falls between them at most once.
+  const before = zoneOffsetMinutes(wall - 86400000, timeZone);
+  const after = zoneOffsetMinutes(wall + 86400000, timeZone);
+  const fits = [before, after]
+    .map((offset) => wall - offset * 60000)
+    .filter((ms) => ms + zoneOffsetMinutes(ms, timeZone) * 60000 === wall);
+  // Two fits: the repeated autumn hour, take the first. None: the skipped spring hour, read with the
+  // offset from before the change (2:30 becomes 3:30 daylight time).
+  const result = fits.length ? Math.min(...fits) : wall - before * 60000;
+  return new Date(result);
+}
+
+/** An event's online ticket price in US dollars, or null when it has none (WL-28). */
+export function eventTicketPrice(event) {
+  const raw = event?.ticketPrice;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const price = Number(raw);
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
+/** Stripe's smallest USD charge. */
+export const MIN_TICKET_PRICE = 0.5;
+
+/**
+ * Whether tickets can be sold for an event right now, and if not, why (WL-28, R2.1 / R2.5):
+ * it must be open (not draft, closed or cancelled), have a ticket price of at least $0.50, and not
+ * have started yet, reading its start in America/New_York. An event with no start time can't be sold.
+ * Spots left and the site's Stripe account are checked by wl-events, not here.
+ * @returns {{ onSale: boolean, reason: null|"status"|"no-price"|"no-start"|"started" }}
+ */
+export function saleStatus(event, now = new Date()) {
+  if (eventStatus(event) !== "open") return { onSale: false, reason: "status" };
+  const price = eventTicketPrice(event);
+  if (price === null || price < MIN_TICKET_PRICE) return { onSale: false, reason: "no-price" };
+  const start = parseEventTimeInZone(event?.startsAt);
+  if (!start) return { onSale: false, reason: "no-start" };
+  if (start.getTime() <= new Date(now).getTime()) return { onSale: false, reason: "started" };
+  return { onSale: true, reason: null };
+}
+
+/** `saleStatus(event, now).onSale`. */
+export function isOnSale(event, now = new Date()) {
+  return saleStatus(event, now).onSale;
 }

@@ -44,6 +44,9 @@ export function generateCompose({ pr, app, owner, tag }) {
   const host = qaHostname(pr, app);
   const image = `${imageName(owner, app)}:${tag}`;
   const envFile = `/opt/services/data/app-env/qa/${app}.env`;
+  // wl-events also loads the PR's own Stripe test settings (webhook secret per PR), written by
+  // scripts/qa/wl-events-qa-env.mjs; later files override earlier ones.
+  const envFiles = app === "wl-events" ? [envFile, `/opt/services/data/app-env/qa/pr-${pr}/${app}.env`] : [envFile];
   const assetsRoot = `/opt/services/data/app-assets/qa/pr-${pr}/${app}`;
   const prodAssets = `/opt/services/data/app-assets/${app}`;
   const prodSa = `/opt/services/data/app-env/${app}-serviceAccountKey.json`;
@@ -76,7 +79,7 @@ export function generateCompose({ pr, app, owner, tag }) {
     volumes.push(
       `      - ${assetsRoot}:/opt/services/data/app-assets/${app}`,
     );
-    if (app === "wl-cms" || app === "wl-auth" || app === "wl-forms") {
+    if (app === "wl-cms" || app === "wl-auth" || app === "wl-forms" || app === "wl-events") {
       // Shared host SA files: <slug>-serviceAccountKey.json
       volumes.push(
         `      - /opt/services/data/app-env:/opt/services/data/app-env:ro`,
@@ -107,6 +110,15 @@ export function generateCompose({ pr, app, owner, tag }) {
       `      CMS_COLLECTION_PREFIX: ${yamlQuote(cmsCollectionPrefix(pr))}`,
     );
   }
+  if (entry.kind === "express" && app === "wl-events") {
+    // Same per-PR Firestore copies as the preview's wl-cms (events, registrations, counters), a
+    // Stripe test key only, and Connect onboarding pages on the preview's own host.
+    environment.push(
+      `      CMS_COLLECTION_PREFIX: ${yamlQuote(cmsCollectionPrefix(pr))}`,
+      `      WL_EVENTS_REQUIRE_TEST_MODE: ${yamlQuote("true")}`,
+      `      WL_EVENTS_PUBLIC_URL: ${yamlQuote(`https://${host}`)}`,
+    );
+  }
   if (entry.kind === "spa-static") {
     const cmsHost = qaHostname(pr, "wl-cms");
     const authHost = qaHostname(pr, "wl-auth");
@@ -126,6 +138,12 @@ export function generateCompose({ pr, app, owner, tag }) {
       `      SITE_MAIL_API_KEY: ${yamlQuote("qa-not-for-production")}`,
       `      SITE_MAIL_SITE_SLUG: ${yamlQuote(app)}`,
     );
+    if (entry.events) {
+      environment.push(
+        `      WL_EVENTS_URL: ${yamlQuote(`https://${qaHostname(pr, "wl-events")}`)}`,
+        `      WL_EVENTS_SITE: ${yamlQuote(app)}`,
+      );
+    }
   }
   if (entry.cms && entry.kind === "spa") {
     environment.push(
@@ -144,7 +162,7 @@ export function generateCompose({ pr, app, owner, tag }) {
     container_name: ${container}
     restart: "no"
     env_file:
-      - ${envFile}
+${envFiles.map((f) => `      - ${f}`).join("\n")}
     environment:
 ${environment.join("\n")}
 ${volumesBlock}    networks:

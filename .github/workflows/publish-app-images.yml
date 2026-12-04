@@ -309,6 +309,49 @@ jobs:
           sudo mv "$ENV.new" "$ENV"
           echo "Support sender written to $ENV"
 
+      # wl-events (WL-28) sells event tickets through Stripe Connect. Merges its Stripe keys (GitHub
+      # secrets; Joe's platform account, never site-billing's STRIPE_SECRET_KEY), the site -> connected
+      # account map (GitHub variable) and site-mail's API key into wl-events.env, creating the file
+      # and its operator key on the first deploy. Other lines are kept and values are never printed.
+      # Missing secrets only warn: the service still starts, /health says Stripe isn't configured and
+      # checkout answers 503.
+      - name: Stripe and mail env for wl-events
+        if: matrix.app == 'wl-events'
+        env:
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          WL_EVENTS_STRIPE_WEBHOOK_SECRET: ${{ secrets.WL_EVENTS_STRIPE_WEBHOOK_SECRET }}
+          WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_ACCOUNTS_JSON }}
+        run: |
+          set -euo pipefail
+          ENV=/opt/services/data/app-env/wl-events.env
+          if ! sudo test -f "$ENV"; then
+            sudo sh -c "umask 077; cp deploy/compose/wl-events.env.example '$ENV'"
+            echo "Created $ENV from deploy/compose/wl-events.env.example"
+          fi
+          OPS_KEY=$(sudo sed -n 's/^WL_EVENTS_API_KEY=//p' "$ENV" | tail -n1 | tr -d '\r' || true)
+          [ -n "$OPS_KEY" ] || OPS_KEY=$(openssl rand -hex 24)
+          MAIL_KEY=$(sudo sed -n 's/^SITE_MAIL_API_KEY=//p' /opt/services/data/app-env/site-mail.env 2>/dev/null | head -1 || true)
+          [ -n "$MAIL_KEY" ] || echo "::warning::No SITE_MAIL_API_KEY in site-mail.env; ticket confirmation emails are off"
+          [ -n "$WL_EVENTS_STRIPE_SECRET_KEY" ] || echo "::warning::WL_EVENTS_STRIPE_SECRET_KEY secret is not set; ticket checkout answers 503"
+          [ -n "$WL_EVENTS_STRIPE_WEBHOOK_SECRET" ] || echo "::warning::WL_EVENTS_STRIPE_WEBHOOK_SECRET secret is not set; Stripe webhooks are refused"
+          # One line of valid JSON, or nothing: a bad value only turns sales off, it never crashes the service.
+          ACCOUNTS=""
+          if [ -n "$WL_EVENTS_ACCOUNTS_JSON" ]; then
+            ACCOUNTS=$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(process.env.WL_EVENTS_ACCOUNTS_JSON)))' 2>/dev/null) \
+              || { echo "::warning::WL_EVENTS_ACCOUNTS_JSON is not valid JSON; no site can sell tickets"; ACCOUNTS=""; }
+          else
+            echo "::warning::WL_EVENTS_ACCOUNTS_JSON variable is not set; no site can sell tickets"
+          fi
+          { sudo grep -vE '^(WL_EVENTS_API_KEY|WL_EVENTS_STRIPE_SECRET_KEY|WL_EVENTS_STRIPE_WEBHOOK_SECRET|WL_EVENTS_ACCOUNTS_JSON|SITE_MAIL_API_KEY)=' "$ENV" || true
+            printf 'WL_EVENTS_API_KEY=%s\n' "$OPS_KEY"
+            printf 'WL_EVENTS_STRIPE_SECRET_KEY=%s\n' "$WL_EVENTS_STRIPE_SECRET_KEY"
+            printf 'WL_EVENTS_STRIPE_WEBHOOK_SECRET=%s\n' "$WL_EVENTS_STRIPE_WEBHOOK_SECRET"
+            printf 'WL_EVENTS_ACCOUNTS_JSON=%s\n' "$ACCOUNTS"
+            printf 'SITE_MAIL_API_KEY=%s\n' "$MAIL_KEY"
+          } | sudo sh -c "umask 077; cat > '$ENV.new'"
+          sudo mv "$ENV.new" "$ENV"
+          echo "Stripe, account and mail settings written to $ENV"
+
       # New v2 sites (scripts/qa/apps.mjs entries with `provision`) get their env file, service
       # account and auth/forms/mail keys on glados before the first deploy. Idempotent; never
       # overwrites existing values or prints secrets.

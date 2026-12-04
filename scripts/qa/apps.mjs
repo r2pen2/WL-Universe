@@ -95,6 +95,8 @@ export const SPA_APPS = [
     extraVolumes: [],
     cms: true,
     siteKey: "R01",
+    // Sells event tickets through wl-events (WL-28): QA previews deploy a wl-events next to it.
+    events: true,
     // First prod deploy creates its env file, service account (shared wladminportal project) and
     // auth/forms keys on glados: scripts/glados/provision-site.sh.
     provision: { serviceAccountFrom: "boston-mixtape", mailProfileFrom: "TALK_ABOUT_DREAMS" },
@@ -140,6 +142,15 @@ export const EXPRESS_APPS = [
     port: 3024,
     kind: "express",
     dockerfile: "deploy/docker/node-express.Dockerfile",
+  },
+  {
+    // Event tickets (WL-28). Its own Dockerfile keeps the repo layout so it can load server-legos
+    // cmsCollections/siteHealth and web-legos api/events.js; `watch` rebuilds it when those change.
+    app: "wl-events",
+    port: 3025,
+    kind: "express",
+    dockerfile: "deploy/docker/wl-events.Dockerfile",
+    watch: ["packages/server-legos/cmsCollections.js", "packages/server-legos/siteHealth.js", "packages/web-legos/api/events.js"],
   },
 ];
 

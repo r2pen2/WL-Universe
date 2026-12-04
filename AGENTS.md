@@ -73,7 +73,17 @@ When asked to rebuild an existing site, the first pass should include all of thi
   - **Never** run `--suppress-all` to get a new violation through; fix it.
 - **Installing.** `npm ci --prefix tools/wl-lint`. It is kept out of the workspaces on purpose, so its ESLint 10 stays out of the root lockfile.
 
-## 5. General
+## 5. Integration tests
+
+- **Where.** `tests/integration/` (helpers in `tests/integration/lib/`). One suite per app, `<app>.integration.test.mjs`.
+- **How they run.** After a PR's QA preview deploys, the `integration` job in `qa-preview.yml` calls `r2pen2/sdet/.github/workflows/integration.yml@v1`, which runs `npm run integration` with `SDET_TARGET`, `SDET_PR`, `SDET_URLS`, `SDET_RUN_ID` and `SDET_RESULTS` (JUnit) and reports on the PR. A failure fails the PR.
+- **What they test.** Service-level interactions only: services calling each other over HTTP against the deployed URLs, checked against each service's documented behaviour.
+  - No simulated user flows and no browser.
+  - No test accounts on third parties (no Stripe connected accounts, no test payments).
+  - No host secrets or files: use what the deployed services expose publicly (e.g. a site's `/wl-config.js`).
+  - Anything a test creates carries the run id and is deleted in `after()`, pass or fail.
+
+## 6. General
 
 - **Where things go.** Only WL services and sites belong in this repo. Other infrastructure lives in its own repo. Admin access goes through joed.dev SSO.
 - **Privacy.** Don't put clients' private details in this public repo (billing details come from secrets). Contact info that is already published on a client's site is fine.

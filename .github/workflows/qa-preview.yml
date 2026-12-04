@@ -134,6 +134,18 @@ jobs:
           # compose pull runs via sudo; login must be for root's docker config
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      # wl-events previews (wl-events or a site that sells tickets changed) get Stripe test-mode
+      # settings from GitHub: the test key, a Connect webhook endpoint for this PR's host and its
+      # signing secret, and the accounts map, in a root-only per-PR env file. Nothing is printed;
+      # a live key is refused. Does nothing for other PRs. See scripts/qa/wl-events-qa-env.mjs.
+      - name: wl-events Stripe test settings
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_ACCOUNTS_JSON }}
+        run: node scripts/qa/wl-events-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
+
       - name: Deploy QA stacks
         id: deploy
         env:
@@ -231,3 +243,26 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
           # Fails if a preview scores lower than its live site or fails a new audit.
           node scripts/qa/a11y-check.mjs --pr "$PR" --only "$APPS_CSV"
+
+  # Integration tests (WL-33): service-to-service checks against this PR's preview, over HTTP
+  # (tests/integration/), run through r2pen2/sdet, which posts a job summary and a sticky PR
+  # comment. No browser, no host secrets: GitHub-hosted runners reach the preview hosts.
+  integration:
+    name: integration
+    needs: [detect, deploy]
+    if: >-
+      needs.deploy.result == 'success' &&
+      (contains(fromJSON(needs.detect.outputs.apps), 'wl-events') ||
+       contains(fromJSON(needs.detect.outputs.apps), 'room01890'))
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: r2pen2/sdet/.github/workflows/integration.yml@v1
+    with:
+      target: pr
+      pr: ${{ github.event.pull_request.number }}
+      urls: ${{ needs.deploy.outputs.deployments }}
+      command: npm run integration
+      runs-on: '["ubuntu-latest"]'
+      node-version: "24"
+    secrets: inherit

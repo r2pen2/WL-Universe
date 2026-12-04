@@ -24,5 +24,6 @@ Apps that still ship Node: `joe-dobbelaar`, `a-new-day-coaching-crm`, `wl-admin-
 | wl-cms | 3021 | wl-cms.joed.dev |
 | wl-auth | 3022 | wl-auth.joed.dev |
 | wl-forms | 3023 | wl-forms.joed.dev |
+| wl-events | 3025 | wl-events.joed.dev |
 
 Static SPA images write `wl-config.js` at container start from env (`WL_CMS_*`, `WL_AUTH_*`, …).

@@ -11,6 +11,8 @@ services:
       WL_AUTH_SITE: room01890
       WL_FORMS_SITE: room01890
       SITE_MAIL_SITE_SLUG: room01890
+      # Event tickets (WL-28); the URL defaults to https://wl-events.joed.dev.
+      WL_EVENTS_SITE: room01890
     networks:
       - proxy
     labels:

@@ -146,9 +146,18 @@ function cleanupFirestore(pr, owner) {
   }
 }
 
+/**
+ * wl-events' per-PR Stripe webhook endpoint and env folder (scripts/qa/wl-events-qa-env.mjs). Needs
+ * WL_EVENTS_STRIPE_SECRET_KEY (a test key) in the environment to delete the endpoint.
+ */
+function cleanupWlEventsStripe(args) {
+  run("node", [path.join(repoRoot, "scripts/qa/wl-events-qa-env.mjs"), ...args], { allowFail: true });
+}
+
 /** Delete QA data of every PR that isn't open any more (leftovers of failed cleanups). */
 function sweep(openPrs, owner) {
   const keep = openPrs.map(String);
+  cleanupWlEventsStripe(["sweep", "--open", keep.join(",")]);
   runFirestoreQa(owner, null, ["sweep", "--keep", keep.join(","), "--apps", [...cmsQaApps()].join(",")]);
   for (const root of [QA_ASSETS_ROOT, QA_COMPOSE_ROOT]) {
     sh(
@@ -168,6 +177,7 @@ function main() {
     cleanupOne(args.pr, entry.app);
   }
   cleanupFirestore(args.pr, args.owner);
+  cleanupWlEventsStripe(["remove", "--pr", String(args.pr)]);
   sh(
     `sudo rm -rf ${JSON.stringify(path.join(QA_COMPOSE_ROOT, `pr-${args.pr}`))}`,
     true,

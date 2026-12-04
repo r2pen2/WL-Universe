@@ -67,5 +67,19 @@ services:
     environment:
       PORT: "3020"
 
+  wl-events:
+    profiles: ["events"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/wl-events.Dockerfile
+      args:
+        PORT: "3025"
+    ports:
+      - "3025:3025"
+    env_file:
+      - ../local/.env
+    environment:
+      PORT: "3025"
+
 volumes:
   wl_cms_assets:

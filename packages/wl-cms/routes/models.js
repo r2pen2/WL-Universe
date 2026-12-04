@@ -5,6 +5,16 @@ const { cmsCollection } = require("../lib/cmsCollections");
 // shares the wladminportal project, so an unscoped "siteContacts" there would be shared).
 const ALWAYS_SCOPED = new Set(["siteContacts"]);
 
+// Collections owned by other services that hold private data: wl-events' ticket buyers and its
+// counters (WL-28). The CMS key ships to browsers, so /site-models must never read or write them,
+// under any spelling (plain, site-scoped, or with a QA prefix).
+const PRIVATE_COLLECTION = /(^|-)(registrations|eventCounters|stripeEvents)(-|$)/;
+
+/** True for collections /site-models refuses: users, and other services' private data. */
+function isPrivateCollection(name) {
+  return name === "users" || PRIVATE_COLLECTION.test(String(name));
+}
+
 function modelCollectionName(site, logicalName) {
   if (site.modelsStack === "v2" || (site.siteKey && ALWAYS_SCOPED.has(logicalName))) {
     return cmsCollection(`${logicalName}-${site.siteKey}`);
@@ -20,7 +30,7 @@ function createModelsRouter() {
     if (!collection) {
       return res.status(400).json({ ok: false, error: "Missing collection" });
     }
-    if (collection === "users") {
+    if (isPrivateCollection(collection)) {
       return res.sendStatus(403);
     }
 
@@ -52,7 +62,7 @@ function createModelsRouter() {
     if (!collection) {
       return res.status(400).json({ ok: false, error: "Missing collection" });
     }
-    if (collection === "users") {
+    if (isPrivateCollection(collection)) {
       return res.sendStatus(403);
     }
 
@@ -88,4 +98,4 @@ function createModelsRouter() {
   return router;
 }
 
-module.exports = { createModelsRouter, modelCollectionName };
+module.exports = { createModelsRouter, modelCollectionName, isPrivateCollection };

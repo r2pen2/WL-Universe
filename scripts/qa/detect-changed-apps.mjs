@@ -17,7 +17,9 @@
  *   - other packages/server-legos/** → all SPA apps
  *   - scripts/docs/** or packages/docs/** → docs (publish scope)
  *   - deploy/docker/node-react-express.Dockerfile → Node SPA apps (CRM, joe, admin)
- *   - deploy/docker/spa-static.Dockerfile → static CMS SPA apps
+ *   - deploy/docker/spa-static.Dockerfile, spa-entrypoint.sh, spa-nginx.conf → static CMS SPA apps
+ *   - a Dockerfile only some apps use (apps.mjs `dockerfile`, e.g. wl-events.Dockerfile) → those apps
+ *   - a file in an app's apps.mjs `watch` list → that app too (wl-events: the shared files it loads)
  *   - deploy/docker/node-express.Dockerfile → express microservices
  *   - deploy/docker/docs-static.Dockerfile → docs
  *   - deploy/billing/** → site-billing
@@ -91,6 +93,10 @@ function detect(files, catalog) {
   const known = new Set(catalog.map((a) => a.app));
 
   for (const file of files) {
+    // Apps that load a few shared files directly (apps.mjs `watch`), on top of the rules below.
+    for (const a of catalog) {
+      if (a.watch?.some((w) => file === w || (w.endsWith("/") && file.startsWith(w)))) selected.add(a.app);
+    }
     // The component catalog renders web-legos and every site's client source.
     if (
       known.has("storybook") &&
@@ -131,7 +137,11 @@ function detect(files, catalog) {
       }
       continue;
     }
-    if (file === "deploy/docker/spa-static.Dockerfile") {
+    if (
+      file === "deploy/docker/spa-static.Dockerfile" ||
+      file === "deploy/docker/spa-entrypoint.sh" ||
+      file === "deploy/docker/spa-nginx.conf"
+    ) {
       for (const a of SPA_APPS) {
         if (a.kind === "spa-static" && known.has(a.app)) selected.add(a.app);
       }
@@ -145,6 +155,11 @@ function detect(files, catalog) {
     }
     if (file === "deploy/docker/docs-static.Dockerfile") {
       if (known.has("docs")) selected.add("docs");
+      continue;
+    }
+    const dockerUsers = catalog.filter((a) => a.dockerfile === file);
+    if (dockerUsers.length) {
+      for (const a of dockerUsers) selected.add(a.app);
       continue;
     }
     if (file.startsWith("deploy/docker/")) {

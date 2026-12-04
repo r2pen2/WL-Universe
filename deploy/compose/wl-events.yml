@@ -1,0 +1,25 @@
+services:
+  wl-events:
+    image: ghcr.io/r2pen2/wl-universe-wl-events:${WL_EVENTS_IMAGE_TAG:-latest}
+    container_name: wl-events
+    restart: unless-stopped
+    env_file:
+      - ${WL_EVENTS_ENV_FILE:-/opt/services/data/app-env/wl-events.env}
+    environment:
+      PORT: "3025"
+    volumes:
+      # lib/sites.js falls back to /opt/services/data/app-env/<slug>-serviceAccountKey.json
+      # (the site's wladminportal service account). Same mount as wl-forms.yml.
+      - /opt/services/data/app-env:/opt/services/data/app-env:ro
+    networks:
+      - proxy
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      traefik.enable: "true"
+      traefik.http.routers.wl-events.rule: Host(`wl-events.joed.dev`)
+      traefik.http.routers.wl-events.entrypoints: web
+      traefik.http.services.wl-events.loadbalancer.server.port: "3025"
+
+networks:
+  proxy:
+    external: true
