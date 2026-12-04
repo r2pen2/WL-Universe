@@ -7,9 +7,9 @@ Don't start until Joe has approved the spec.
   site-billing, and `sites.js` / `firebase.js` / `context.js` from wl-forms (or extract them; see "Copy or extract?"
   in the design). Use server-legos `mountLiveness()`, and `cmsCollection()` for every Firestore collection name, with
   a test that a QA prefix is applied. Add `/health`, a README and a port 3025 entry in the local stack. [R6.1]
-- [ ] **2. `WLEvent.ticketPrice`.** Add the numeric field and its editor label in web-legos `models.ts`, and a test
+- [x] **2. `WLEvent.ticketPrice`.** Add the numeric field and its editor label in web-legos `models.ts`, and a test
   that `fromFirestore` keeps it. [R1.1, R1.2]
-- [ ] **3. On-sale rules.** Add `isOnSale(event, now)` with America/New_York start times, shared by the service and
+- [x] **3. On-sale rules.** Add `isOnSale(event, now)` with America/New_York start times, shared by the service and
   the site. Unit tests: open, closed, draft, started, no price, DST boundary. [R2.1, R2.5, A4]
 - [ ] **4. Holds.** Implement `holdSpots` / `releaseHold` as a Firestore transaction on the event's counter, plus
   the stale-hold sweep. Tests use the Firestore emulator or a fake: a race for the last spot, no capacity, release

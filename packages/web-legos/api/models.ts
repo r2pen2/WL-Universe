@@ -228,6 +228,8 @@ export class WLEvent extends SiteModel {
   }
   numbers = {
     capacity: null,
+    /** Online ticket price in US dollars (WL-28). Empty means no online sales; `price` stays display text. */
+    ticketPrice: null,
   }
   shortStrings = {
     title: "",
@@ -253,7 +255,12 @@ export class WLEvent extends SiteModel {
     registerUrl: "Registration link (optional)",
     description: "Description",
     capacity: "Capacity (spots)",
+    ticketPrice: "Ticket price in USD for online sales (leave empty for none)",
     image: "Photo",
+  }
+  /** Number fields that take decimals (ModelEditModal parses the rest as whole numbers). */
+  numberDecimals = {
+    ticketPrice: true,
   }
   shortStringTypes = {
     startsAt: "datetime-local",
@@ -287,6 +294,7 @@ export class WLEvent extends SiteModel {
     }
     e.longStrings.description = data.description ?? "";
     e.numbers.capacity = data.capacity ?? null;
+    e.numbers.ticketPrice = data.ticketPrice ?? null;
     e.images.image = data.image || "";
     return e;
   }

@@ -183,7 +183,7 @@ export function ModelEditModal({open, setOpen, model}) {
     if (Object.keys(model.numbers).length === 0) { return; }
     return Object.keys(model.numbers).map((numberKey, index) => {
       return (
-        <EditableNumberField numbersState={numbersState} editedNumbers={editedNumbers} setNumbersState={setNumbersState} setEditedNumbers={setEditedNumbers} numberKey={numberKey} label={label(numberKey)} key={index}/>
+        <EditableNumberField numbersState={numbersState} editedNumbers={editedNumbers} setNumbersState={setNumbersState} setEditedNumbers={setEditedNumbers} numberKey={numberKey} label={label(numberKey)} decimal={Boolean(model.numberDecimals?.[numberKey])} key={index}/>
       )
     })
   }
@@ -425,12 +425,13 @@ function EditableTextField({setTextState, setEditedText, stringKey, textState, e
 }
 
 
-function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numbersState, editedNumbers, label}) {
+/** A number input. `decimal` (the model's `numberDecimals[key]`, e.g. a price) keeps fractions; others are whole numbers. */
+function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numbersState, editedNumbers, label, decimal = false}) {
 
   const [currentNumber, setCurrentNumber] = useState(numbersState[numberKey] ? numbersState[numberKey] : "");
 
   function handleNumbersChange(e) {
-    const num = parseInt(e.target.value);
+    const num = decimal ? parseFloat(e.target.value) : parseInt(e.target.value);
     setCurrentNumber(isNaN(num) ? null : num);
   }
 
@@ -453,7 +454,7 @@ function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numb
   return (
     <div className="py-2 d-flex flex-column align-items-center justify-content-center col-lg-4 col-md-6 col-sm-12">
       <Text h5>{label || numberKey}</Text>
-      <TextField aria-label="number-edit" type="number" style={{width: "100%"}} value={currentNumber ? currentNumber : ""} onChange={handleNumbersChange} onBlur={saveChanges} onKeyDown={checkEnter}/>
+      <TextField aria-label="number-edit" type="number" inputProps={decimal ? { step: "0.01", min: "0" } : undefined} style={{width: "100%"}} value={currentNumber ? currentNumber : ""} onChange={handleNumbersChange} onBlur={saveChanges} onKeyDown={checkEnter}/>
     </div>
   )
 }
