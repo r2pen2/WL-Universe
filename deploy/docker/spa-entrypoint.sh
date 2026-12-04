@@ -12,6 +12,7 @@ cat > "$CONFIG" <<EOF
 window.__WL_CMS__={url:"$(q "${WL_CMS_URL:-}")",apiKey:"$(q "${WL_CMS_API_KEY:-}")",site:"$(q "${WL_CMS_SITE:-}")"};
 window.__WL_AUTH__={url:"$(q "${WL_AUTH_URL:-}")",apiKey:"$(q "${WL_AUTH_API_KEY:-}")",site:"$(q "${WL_AUTH_SITE:-}")"};
 window.__WL_FORMS__={url:"$(q "${WL_FORMS_URL:-}")",apiKey:"$(q "${WL_FORMS_API_KEY:-}")",site:"$(q "${WL_FORMS_SITE:-}")"};
+window.__WL_EVENTS__={url:"$(q "${WL_EVENTS_URL:-}")",site:"$(q "${WL_EVENTS_SITE:-}")"};
 window.__WL_SITE_MAIL__={url:"$(q "${SITE_MAIL_URL:-}")",apiKey:"$(q "${SITE_MAIL_API_KEY:-}")",site:"$(q "${SITE_MAIL_SITE_SLUG:-}")"};
 EOF
 

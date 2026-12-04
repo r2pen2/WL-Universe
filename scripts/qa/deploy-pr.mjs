@@ -316,7 +316,10 @@ function main() {
   const apps = [...args.apps];
   if (apps.some((app) => APP_BY_NAME[app].kind === "spa-static")) {
     // Services first, so they're up before the sites that call them.
-    const missing = SPA_STATIC_SERVICES.filter((svc) => !apps.includes(svc));
+    const services = [...SPA_STATIC_SERVICES];
+    // Sites that sell event tickets (apps.mjs `events`) also call wl-events (WL-28).
+    if (apps.some((app) => APP_BY_NAME[app].events)) services.push("wl-events");
+    const missing = services.filter((svc) => !apps.includes(svc));
     apps.unshift(...missing);
   }
   for (const app of apps) {

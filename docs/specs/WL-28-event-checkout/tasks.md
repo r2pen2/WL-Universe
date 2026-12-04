@@ -23,7 +23,7 @@ Don't start until Joe has approved the spec.
 - [x] **8. Confirmation email** through site-mail `/v1/send`, sent once per registration. [R4.3]
 - [x] **9. Connect onboarding.** Add the onboarding-link and status endpoints. Check the account parameters against
   the current Stripe docs. [R5.1–R5.3]
-- [ ] **10. Deploy.** Add `deploy/compose/wl-events.yml` and `.env.example`, and a publish step that merges the
+- [x] **10. Deploy.** Add `deploy/compose/wl-events.yml` and `.env.example`, and a publish step that merges the
   GitHub secrets and `WL_EVENTS_ACCOUNTS_JSON` into `wl-events.env`. Register the app in the catalog and QA
   scripts. Don't hand-edit the host. [R6.1, R6.2]
 - [ ] **11. Site UI.** Add `getEventsClient()` in web-legos services. Build `TicketBox` (replacing `RegisterButton`

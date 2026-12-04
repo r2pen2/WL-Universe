@@ -185,6 +185,12 @@
       "kind": "platform"
     },
     {
+      "id": "wl-events",
+      "label": "Event tickets (Stripe Connect checkout)",
+      "domains": ["wl-events.joed.dev"],
+      "kind": "platform"
+    },
+    {
       "id": "docs",
       "label": "Component docs",
       "domains": ["wl-universe.joed.dev"],
