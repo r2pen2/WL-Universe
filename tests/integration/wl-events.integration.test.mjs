@@ -124,6 +124,12 @@ describe("wl-events checkout (room01890, Stripe test mode)", { skip, timeout: 10
     ctx.siteUrl = appUrl(t, SITE);
     if (prOnly) return;
     const key = setting(t, "WL_EVENTS_STRIPE_SECRET_KEY");
+    if (!key && t.kind === "pr") {
+      throw new Error(
+        `The preview has no Stripe key: the QA deploy's "wl-events Stripe test settings" step didn't set Stripe up ` +
+          `(its ::warning says why), so qa/pr-${t.pr}/wl-events.env has an empty key.`,
+      );
+    }
     assertTestKey(key); // R2.2: never a live key
     ctx.stripe = stripeClient(key);
     ctx.whsec = setting(t, "WL_EVENTS_STRIPE_WEBHOOK_SECRET");
