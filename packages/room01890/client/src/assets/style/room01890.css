@@ -311,8 +311,13 @@ body {
   max-width: 1600px;
   margin: 0 auto;
 }
+/*
+ * The scene is drawn at 115% of its column and centred on it (it overflows the column equally on
+ * both sides). The SVG keeps its aspect ratio, so its space is reserved before anything animates.
+ */
 .r01-hero__scene {
-  width: 100%;
+  justify-self: center;
+  width: 115%;
 }
 .r01-scene {
   display: block;
@@ -328,7 +333,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  max-width: 440px;
+  max-width: calc(440px + clamp(0px, 4vw, 64px));
+  padding-left: clamp(0px, 4vw, 64px); /* clears the bigger scene's mat corner */
   margin-bottom: 8vh; /* lifts the wordmark toward the upper third */
 }
 .r01-hero__copy .r01-eyebrow {
@@ -1044,13 +1050,15 @@ a.r01-contact__value {
     padding: 16px 20px 48px;
     gap: 8px;
   }
+  /* Full viewport width (the 20px side padding cancelled), centred, no bleed. */
   .r01-hero__scene {
-    margin: 0 -8px;
-    width: calc(100% + 16px);
+    margin: 0 -20px;
+    width: calc(100% + 40px);
   }
   .r01-hero__copy {
     max-width: none;
     margin-bottom: 0;
+    padding-left: 0;
   }
   .r01-wordmark {
     font-size: clamp(48px, 15vw, 72px);
