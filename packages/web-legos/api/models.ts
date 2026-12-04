@@ -208,3 +208,86 @@ export class WLTestimonial extends SiteModel {
     return t;
   }
 }
+
+/**
+ * A SiteModel for events (a tournament, a class, a meetup): when, where, price and a registration link.
+ * Stored in the "events" collection (per siteKey on v2-model sites). Helpers in ./events.js.
+ *
+ * - `startsAt` / `endsAt`: datetime-local values ("2027-01-15T19:00"), the event's own wall-clock time.
+ * - `status`: open | closed | cancelled | draft (draft is hidden from visitors).
+ * - `price`: display text ("$20 entry"); `capacity`: number of spots.
+ * - `registerUrl`: optional; when set on an open event the site shows a "Register" button.
+ */
+export class WLEvent extends SiteModel {
+
+  constructor() { super("events", "Event") }
+
+  booleans = {}
+  images = {
+    image: "",
+  }
+  numbers = {
+    capacity: null,
+  }
+  shortStrings = {
+    title: "",
+    startsAt: "",
+    endsAt: "",
+    location: "",
+    price: "",
+    status: "open",
+    registerUrl: "",
+  }
+  longStrings = {
+    description: "",
+  }
+
+  /** Editor hints for ModelEditModal: friendly labels, input types and the status pull-down. */
+  fieldLabels = {
+    title: "Title",
+    startsAt: "Starts",
+    endsAt: "Ends (optional)",
+    location: "Location",
+    price: "Price (e.g. \"$20 entry\")",
+    status: "Status (open, closed, cancelled or draft)",
+    registerUrl: "Registration link (optional)",
+    description: "Description",
+    capacity: "Capacity (spots)",
+    image: "Photo",
+  }
+  shortStringTypes = {
+    startsAt: "datetime-local",
+    endsAt: "datetime-local",
+    registerUrl: "url",
+  }
+  shortStringOptions = {
+    status: ["open", "closed", "cancelled", "draft"],
+  }
+
+  fillConstantExampleData() {
+    this.shortStrings.title = "Mahjong Tournament";
+    this.shortStrings.startsAt = "2027-01-15T19:00";
+    this.shortStrings.endsAt = "2027-01-15T22:00";
+    this.shortStrings.location = "Room 01890, Winchester";
+    this.shortStrings.price = "$20 entry";
+    this.numbers.capacity = 16;
+    this.longStrings.description = "Four rounds of American mahjong. All levels welcome; bring your own card.";
+    return this;
+  }
+
+  static examples = {
+    default: (new WLEvent()).fillConstantExampleData().toFirestore(),
+  }
+
+  fromFirestore(data: any) : WLEvent {
+    const e = new WLEvent();
+    e.id = data.id;
+    for (const key of Object.keys(e.shortStrings)) {
+      e.shortStrings[key] = data[key] ?? e.shortStrings[key];
+    }
+    e.longStrings.description = data.description ?? "";
+    e.numbers.capacity = data.capacity ?? null;
+    e.images.image = data.image || "";
+    return e;
+  }
+}

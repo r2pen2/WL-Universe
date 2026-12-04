@@ -5,6 +5,7 @@ import { WLNav } from "../libraries/Web-Legos/components/Navigation.jsx";
 
 const LINKS = [
   { to: "/", label: "Home", end: true },
+  { to: "/events", label: "Events" },
   { to: "/book-online", label: "Book Online" },
 ];
 

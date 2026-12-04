@@ -2,12 +2,13 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { CurrentSignInContext } from "../App.jsx";
 import { AuthenticationManager } from "../libraries/Web-Legos/api/auth.ts";
 
-const NONE = { text: false, images: false };
+const NONE = { text: false, images: false, events: false };
 const EditPermissionsContext = createContext(NONE);
 
 /**
- * Looks up once (per sign-in) whether the user may edit site text / images (wl-auth
- * permissions; joed.dev SSO admins get both) and shares it with every WL element below.
+ * Looks up once (per sign-in) whether the user may edit site text / images / events (wl-auth
+ * permissions "siteText", "siteImages" and "events"; joed.dev SSO admins get all of them) and
+ * shares it with every WL element below.
  */
 export function EditPermissionsProvider({ children }) {
   const { currentSignIn } = useContext(CurrentSignInContext);
@@ -23,8 +24,9 @@ export function EditPermissionsProvider({ children }) {
     Promise.all([
       authenticationManager.getPermission(currentSignIn, "siteText"),
       authenticationManager.getPermission(currentSignIn, "siteImages"),
-    ]).then(([text, images]) => {
-      if (!cancelled) setPermissions({ text: Boolean(text), images: Boolean(images) });
+      authenticationManager.getPermission(currentSignIn, "events"),
+    ]).then(([text, images, events]) => {
+      if (!cancelled) setPermissions({ text: Boolean(text), images: Boolean(images), events: Boolean(events) });
     });
     return () => {
       cancelled = true;
@@ -34,7 +36,7 @@ export function EditPermissionsProvider({ children }) {
   return <EditPermissionsContext.Provider value={permissions}>{children}</EditPermissionsContext.Provider>;
 }
 
-/** @returns {{ text: boolean, images: boolean }} */
+/** @returns {{ text: boolean, images: boolean, events: boolean }} */
 export function useEditPermissions() {
   return useContext(EditPermissionsContext);
 }

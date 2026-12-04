@@ -119,6 +119,9 @@ export function ModelEditModal({open, setOpen, model}) {
 
   const [compressing, setCompressing] = useState(false);
 
+  /** A field's heading: the model's `fieldLabels[key]` if it has one, else the key itself. */
+  const label = (key) => model.fieldLabels?.[key] || key;
+
   useEffect(() => {
     setImagesState(model.images);
     setEditedImages({});
@@ -156,7 +159,7 @@ export function ModelEditModal({open, setOpen, model}) {
     return Object.keys(model.images).map((imageKey, index) => {
       return (
         <div key={index} className="py-2 px-lg-5 px-2 d-flex flex-column align-items-center justify-content-center col-xl-4 col-lg-6 col-md-12">
-          <Text h5>{compressing ? "Compressing..." : imageKey}</Text>
+          <Text h5>{compressing ? "Compressing..." : label(imageKey)}</Text>
           { compressing && <Loading />}
           { !compressing && imagesState[imageKey] && <img onClick={() => handleImageClick(imageKey)} className="web-legos-editable-image" src={cmsAssetUrl(imagesState[imageKey])} alt={imageKey} style={{maxHeight: imageSize, width: "100%", height: "100%", objectFit:"contain",}}/> }
           { !compressing && !imagesState[imageKey] && <UploadImageCard size={imageSize} fullSize onClick={() => handleImageClick(imageKey)}/> }
@@ -170,7 +173,7 @@ export function ModelEditModal({open, setOpen, model}) {
     if (Object.keys(model.shortStrings).length === 0) { return; }
     return Object.keys(model.shortStrings).map((stringKey, index) => {
       return (
-        <EditableTextField textState={textState} editedText={editedText} setTextState={setTextState} setEditedText={setEditedText} stringKey={stringKey} options={model.shortStringOptions?.[stringKey]} key={index}/>
+        <EditableTextField textState={textState} editedText={editedText} setTextState={setTextState} setEditedText={setEditedText} stringKey={stringKey} label={label(stringKey)} options={model.shortStringOptions?.[stringKey]} type={model.shortStringTypes?.[stringKey]} key={index}/>
       )
     })
   }
@@ -180,7 +183,7 @@ export function ModelEditModal({open, setOpen, model}) {
     if (Object.keys(model.numbers).length === 0) { return; }
     return Object.keys(model.numbers).map((numberKey, index) => {
       return (
-        <EditableNumberField numbersState={numbersState} editedNumbers={editedNumbers} setNumbersState={setNumbersState} setEditedNumbers={setEditedNumbers} numberKey={numberKey} key={index}/>
+        <EditableNumberField numbersState={numbersState} editedNumbers={editedNumbers} setNumbersState={setNumbersState} setEditedNumbers={setEditedNumbers} numberKey={numberKey} label={label(numberKey)} key={index}/>
       )
     })
   }
@@ -190,7 +193,7 @@ export function ModelEditModal({open, setOpen, model}) {
     if (Object.keys(model.booleans).length === 0) { return; }
     return Object.keys(model.booleans).map((booleanKey, index) => {
       return (
-        <EditableBooleanField booleansState={booleansState} editedBooleans={editedBooleans} setBooleansState={setBooleansState} setEditedBooleans={setEditedBooleans} booleanKey={booleanKey} key={index}/>
+        <EditableBooleanField booleansState={booleansState} editedBooleans={editedBooleans} setBooleansState={setBooleansState} setEditedBooleans={setEditedBooleans} booleanKey={booleanKey} label={label(booleanKey)} key={index}/>
       )
     })
   }
@@ -201,7 +204,7 @@ export function ModelEditModal({open, setOpen, model}) {
     if (Object.keys(model.longStrings).length === 0) { return; }
     return Object.keys(model.longStrings).map((stringKey, index) => {
       return (
-        <EditableTextBlock textState={textState} editedText={editedText} setTextState={setTextState} setEditedText={setEditedText} stringKey={stringKey} key={index}/>
+        <EditableTextBlock textState={textState} editedText={editedText} setTextState={setTextState} setEditedText={setEditedText} stringKey={stringKey} label={label(stringKey)} key={index}/>
       )
     })
   }
@@ -209,6 +212,7 @@ export function ModelEditModal({open, setOpen, model}) {
   function handleDeleteClick(key) {
     if (key === "confirm") {
       for (const image of Object.values(model.images)) {
+        if (!image) { continue; }
         const imageToDeleteFilename = image.substring(image.lastIndexOf("/") + 1);
         cms().fetch(`/delete-img?path=${model.collection}/${imageToDeleteFilename}`, {
           method: "POST",
@@ -232,7 +236,7 @@ export function ModelEditModal({open, setOpen, model}) {
     };
     for (const newImageKey of Object.keys(editedImages)) {
       const imageToReplace = model.images[newImageKey];
-      const imageToReplaceFileName = imageToReplace.substring(imageToReplace.lastIndexOf("/") + 1);
+      const imageToReplaceFileName = imageToReplace ? imageToReplace.substring(imageToReplace.lastIndexOf("/") + 1) : null;
       const newFileName = newImageKey + getFileNameByCurrentTime(editedImages[newImageKey]);
       setCompressing(true);
       const compressedImage = await ImageCompressor.compressImage(editedImages[newImageKey]);
@@ -375,7 +379,7 @@ export function ModelEditModal({open, setOpen, model}) {
  * typing one that matches an option apart from case or surrounding spaces saves the
  * option's spelling.
  */
-function EditableTextField({setTextState, setEditedText, stringKey, textState, editedText, options = []}) {
+function EditableTextField({setTextState, setEditedText, stringKey, textState, editedText, options = [], label, type}) {
 
   const [currentText, setCurrentText] = useState(textState.shortStrings[stringKey] ? textState.shortStrings[stringKey] : "");
 
@@ -398,7 +402,11 @@ function EditableTextField({setTextState, setEditedText, stringKey, textState, e
 
   return (
     <div className="py-2 d-flex flex-column align-items-center justify-content-center col-lg-4 col-md-6 col-sm-12">
-      <Text h5>{stringKey}</Text>
+      <Text h5>{label || stringKey}</Text>
+      {type ? (
+        // A typed input (the model's `shortStringTypes[key]`, e.g. "datetime-local" or "url"), saved on blur.
+        <TextField aria-label={label || stringKey} type={type} style={{width: "100%"}} value={currentText} onChange={(e) => setCurrentText(e.target.value)} onBlur={() => saveChanges()} />
+      ) : (
       <Autocomplete
         freeSolo
         openOnFocus
@@ -411,12 +419,13 @@ function EditableTextField({setTextState, setEditedText, stringKey, textState, e
         componentsProps={{popper: {style: {zIndex: 10000}}}}
         renderInput={(params) => <TextField {...params} aria-label="text-edit" />}
       />
+      )}
     </div>
   )
 }
 
 
-function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numbersState, editedNumbers}) {
+function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numbersState, editedNumbers, label}) {
 
   const [currentNumber, setCurrentNumber] = useState(numbersState[numberKey] ? numbersState[numberKey] : "");
 
@@ -443,14 +452,14 @@ function EditableNumberField({setNumbersState, setEditedNumbers, numberKey, numb
 
   return (
     <div className="py-2 d-flex flex-column align-items-center justify-content-center col-lg-4 col-md-6 col-sm-12">
-      <Text h5>{numberKey}</Text>
+      <Text h5>{label || numberKey}</Text>
       <TextField aria-label="number-edit" type="number" style={{width: "100%"}} value={currentNumber ? currentNumber : ""} onChange={handleNumbersChange} onBlur={saveChanges} onKeyDown={checkEnter}/>
     </div>
   )
 }
 
 
-function EditableBooleanField({setBooleansState, setEditedBooleans, booleanKey, booleansState, editedBooleans}) {
+function EditableBooleanField({setBooleansState, setEditedBooleans, booleanKey, booleansState, editedBooleans, label}) {
 
   const [currentBoolean, setCurrentBoolean] = useState(booleansState[booleanKey] ? booleansState[booleanKey] : "");
 
@@ -467,13 +476,13 @@ function EditableBooleanField({setBooleansState, setEditedBooleans, booleanKey, 
 
   return (
     <div className="py-2 d-flex flex-column align-items-center justify-content-center col-lg-3 col-md-4 col-sm-6">
-      <Text h5>{booleanKey}</Text>
+      <Text h5>{label || booleanKey}</Text>
       <Checkbox isSelected={currentBoolean} onChange={handleBooleansChange}/>
     </div>
   )
 }
 
-function EditableTextBlock({setTextState, setEditedText, stringKey, textState, editedText}) {
+function EditableTextBlock({setTextState, setEditedText, stringKey, textState, editedText, label}) {
 
   const [currentText, setCurrentText] = useState(textState.longStrings[stringKey] ? textState.longStrings[stringKey] : "");
 
@@ -491,7 +500,8 @@ function EditableTextBlock({setTextState, setEditedText, stringKey, textState, e
   }
 
   function checkEnter(e) {
-    if (e.key === "Enter") {
+    // Enter saves; Shift+Enter adds a new line.
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       saveChanges();
     }
@@ -499,7 +509,7 @@ function EditableTextBlock({setTextState, setEditedText, stringKey, textState, e
 
   return (
     <div className="py-2 d-flex flex-column align-items-center justify-content-center col-lg-4 col-md-6 col-sm-12">
-      <Text h5>{stringKey}</Text>
+      <Text h5>{label || stringKey}</Text>
       <Textarea aria-label="text-edit" fullWidth style={{width: "100%"}} value={currentText} onChange={handleTextChange} onBlur={saveChanges} onKeyDown={checkEnter}/>
     </div>
   )
