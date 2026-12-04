@@ -1,9 +1,9 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Header, Text } from "../Wl.jsx";
 
 /*
  * Home hero (WL-43 / WL-44): an isometric table whose top is a mahjong tile, with four chairs, on
- * an olive felt mat. Original artwork: every shape below is computed from a few world-space boxes
+ * an olive felt mat. The tile face is a clock tower over the Mystic Lakes (Winchester, MA). Original artwork: every shape below is computed from a few world-space boxes
  * and projected isometrically, so there are no image assets.
  *
  * On load the legs, then the chairs, then the tile top drop in from above the hero (staggered, with
@@ -114,12 +114,10 @@ function Chair({ side }) {
 }
 
 /*
- * Tile faces. Each is drawn flat in face units (300 wide × 400 tall, origin top-left) and mapped
- * onto the isometric top by one matrix: face-right runs along -y, face-down along +x, so the artwork reads like
- * paint on the tile. `?tile=` picks the face: 01890 (default), dragon, dot, winchester.
+ * The tile face is drawn flat in face units (300 wide × 400 tall, origin top-left) and mapped onto
+ * the isometric top by one matrix (face-right along -y, face-down along +x), so it reads like paint
+ * on the tile.
  */
-const TILE_FACES = ["01890", "dragon", "dot", "winchester"];
-
 const FACE_UNIT = 0.01; // world units per face unit (300 × 400 → 3 × 4)
 const FACE_MATRIX = (() => {
   const [e, f] = iso(-TILE.x, TILE.y, TOP_Z);
@@ -135,65 +133,6 @@ function CornerIndex() {
     <text x="20" y="40" style={{ ...TEXT_STYLE, fontSize: 26, fill: "var(--r01-purple)" }}>
       01890
     </text>
-  );
-}
-
-/** "room" over "01890", like a character tile's numeral over its red character. */
-function Face01890() {
-  return (
-    <>
-      <rect x="22" y="22" width="256" height="356" rx="18" style={{ fill: "none", stroke: "var(--r01-olive)", strokeWidth: 4 }} />
-      <text x="150" y="150" textAnchor="middle" style={{ ...TEXT_STYLE, fontSize: 46, letterSpacing: "0.12em", fill: "var(--r01-purple)" }}>
-        room
-      </text>
-      <text x="150" y="250" textAnchor="middle" style={{ ...TEXT_STYLE, fontSize: 80, letterSpacing: "-0.02em", fill: "var(--r01-red)" }}>
-        01890
-      </text>
-      <path d="M80 292 H130 M170 292 H220" style={{ stroke: "var(--r01-olive)", strokeWidth: 5, strokeLinecap: "round" }} />
-      <path d="M150 280 L162 292 L150 304 L138 292 Z" style={{ fill: "var(--r01-olive)" }} />
-    </>
-  );
-}
-
-/** Red Dragon: 中 drawn as brush strokes (box + long vertical), in red. */
-function FaceDragon() {
-  return (
-    <>
-      <CornerIndex />
-      <g style={{ fill: "var(--r01-red)" }}>
-        {/* 口: left, top, right and bottom strokes; the left stroke runs a little long, brush-style. */}
-        <rect x="62" y="148" width="26" height="128" rx="8" />
-        <rect x="62" y="148" width="176" height="24" rx="8" />
-        <rect x="212" y="148" width="26" height="118" rx="8" />
-        <rect x="70" y="244" width="168" height="24" rx="8" />
-        {/* 丨 through the middle, tapering at the foot. */}
-        <path d="M137 84 Q150 76 163 84 L163 330 Q150 372 137 330 Z" />
-      </g>
-    </>
-  );
-}
-
-/** 1 of Dots: one large ornate circle. */
-function FaceDot() {
-  const petals = Array.from({ length: 16 }, (_, i) => i * 22.5);
-  const studs = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
-  return (
-    <>
-      <CornerIndex />
-      <g transform="translate(150 212)">
-        <circle r="112" style={{ fill: "none", stroke: "var(--r01-olive)", strokeWidth: 8 }} />
-        {petals.map((a) => (
-          <ellipse key={a} cx="0" cy="-94" rx="9" ry="14" transform={`rotate(${a})`} style={{ fill: "var(--r01-red)" }} />
-        ))}
-        <circle r="76" style={{ fill: "var(--r01-purple)" }} />
-        <circle r="60" style={{ fill: "var(--r01-ivory)" }} />
-        <circle r="46" style={{ fill: "var(--r01-red)" }} />
-        {studs.map((a) => (
-          <circle key={a} cx={30 * Math.cos(a)} cy={30 * Math.sin(a)} r="5" style={{ fill: "var(--r01-ivory)" }} />
-        ))}
-        <circle r="12" style={{ fill: "var(--r01-olive)" }} />
-      </g>
-    </>
   );
 }
 
@@ -224,12 +163,9 @@ function FaceWinchester() {
   );
 }
 
-const FACES = { "01890": Face01890, dragon: FaceDragon, dot: FaceDot, winchester: FaceWinchester };
-
-/** The table top: the tile's purple back, its ivory face, and the chosen face artwork. */
-function TileTop({ face }) {
+/** The table top: the tile's purple back, its ivory face, and the Winchester face. */
+function TileTop() {
   const { x, y } = TILE;
-  const Face = FACES[face] || Face01890;
   return (
     <>
       <Box x0={-x} x1={x} y0={-y} y1={y} z0={LEG_Z} z1={BACK_Z} fill={WOOD} />
@@ -244,7 +180,7 @@ function TileTop({ face }) {
       />
       {/* Engraved: a dark lip on the far edge of each stroke, a light one on the near edge. */}
       <g transform={FACE_MATRIX} filter="url(#r01-engrave)">
-        <Face />
+        <FaceWinchester />
       </g>
     </>
   );
@@ -259,7 +195,7 @@ function Drop({ delayMs, children }) {
   );
 }
 
-function TableScene({ face }) {
+function TableScene() {
   const mat = 3.6;
   const edge = 0.06;
   const flat = (inset, z, dx = 0) => [
@@ -311,7 +247,7 @@ function TableScene({ face }) {
         </Drop>
       ))}
       <Drop delayMs={520}>
-        <TileTop face={face} />
+        <TileTop />
       </Drop>
       <Drop delayMs={380}>
         <Chair side="+x" />
@@ -325,14 +261,11 @@ function TableScene({ face }) {
 
 /** Hero: the table scene on the left third line, the wordmark and "Book the room" on the right one. */
 export function Hero() {
-  const [params] = useSearchParams();
-  const tile = params.get("tile");
-  const face = TILE_FACES.includes(tile) ? tile : "01890";
   return (
     <section id="home" className="r01-hero">
       <div className="r01-hero__inner">
         <div className="r01-hero__scene">
-          <TableScene face={face} />
+          <TableScene />
         </div>
         <div className="r01-hero__copy">
           <Text id="hero-eyebrow" className="r01-eyebrow r01-hero__reveal" />
