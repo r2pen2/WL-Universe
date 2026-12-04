@@ -50,7 +50,7 @@ WORKDIR /repo/${APP_DIR}/client
 RUN node /repo/scripts/sync-local-packages.mjs ${APP_NAME} \
   && npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 ARG APP_DIR
 COPY deploy/docker/spa-nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/docker/spa-entrypoint.sh /spa-entrypoint.sh

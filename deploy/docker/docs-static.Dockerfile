@@ -13,7 +13,7 @@ RUN npm install --workspace=@wl-universe/docs
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build -w @wl-universe/docs
 
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 COPY deploy/docker/docs-nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/packages/docs/dist /usr/share/nginx/html
 EXPOSE 8080
