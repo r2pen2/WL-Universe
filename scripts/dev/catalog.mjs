@@ -81,4 +81,12 @@ export const STACK_SERVICES = [
     envKey: "SITE_MAIL_API_KEY",
     optional: true,
   },
+  {
+    // Event tickets (WL-28): Stripe Checkout on each site owner's connected account.
+    name: "wl-events",
+    workspace: "@wl-universe/wl-events",
+    port: 3025,
+    envKey: "WL_EVENTS_API_KEY",
+    optional: true,
+  },
 ];
