@@ -242,3 +242,26 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
           # Fails if a preview scores lower than its live site or fails a new audit.
           node scripts/qa/a11y-check.mjs --pr "$PR" --only "$APPS_CSV"
+
+  # Integration tests (WL-33): the PR's suites run against its preview through r2pen2/sdet, which
+  # reports a job summary and a sticky PR comment. Suites live in tests/integration/. The glados
+  # runner has the Firestore service account and the PR's wl-events QA settings the suites read.
+  integration:
+    name: integration
+    needs: [detect, deploy]
+    if: >-
+      needs.deploy.result == 'success' &&
+      (contains(fromJSON(needs.detect.outputs.apps), 'wl-events') ||
+       contains(fromJSON(needs.detect.outputs.apps), 'room01890'))
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: r2pen2/sdet/.github/workflows/integration.yml@v1
+    with:
+      target: pr
+      pr: ${{ github.event.pull_request.number }}
+      urls: ${{ needs.deploy.outputs.deployments }}
+      command: npm run integration
+      runs-on: '["self-hosted","glados"]'
+      node-version: "24"
+    secrets: inherit
