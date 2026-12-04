@@ -32,5 +32,10 @@ Don't start until Joe has approved the spec.
 - [ ] **12. End-to-end in test mode** on the QA preview: a test connected account, a purchase with card 4242, the
   roster document becomes `paid`, the confirmation email arrives, and a sold-out event refuses. Record the result
   in the PR. [R6.3]
-- [ ] **13. Change map.** Rebuild the WL-28 change map from the diff and note anything that differs from the
-  proposed one.
+- [x] **13. Change map.** Rebuild the WL-28 change map from the diff and note anything that differs from the
+  proposed one. As built: https://claude.ai/artifact/6x3qFyAeqxwDH79sff9jML (proposed:
+  https://claude.ai/artifact/Cnzy2dpLm7N7oFy2NB5TXW). Every planned piece was built. Not in the plan: the wl-cms
+  private-collection guard, registrations keyed by the hold rather than the session, send-once emails, decimal
+  prices in the editor, `saleStatus()` / `parseEventTimeInZone()` / `eventTicketPrice()`, a `stripeEvents`
+  collection, wl-events' own Dockerfile and QA wiring, and “Get a spot” on event cards. Small departures: 31-minute
+  holds, a `requireApiKey` option on `WlServiceClient`, and TicketBox in its own file.
