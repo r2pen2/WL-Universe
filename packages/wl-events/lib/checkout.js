@@ -35,7 +35,9 @@ function validateInput(body) {
 /**
  * Creates the hold and the Checkout Session. Returns { url, registrationId }.
  * Throws errors with statusCode: 400 bad input, 404 no such event, 409 not on sale / sold out,
- * 429 too many open checkouts, 502 Stripe failed, 503 Stripe not configured.
+ * 429 too many open checkouts, 503 Stripe failed (reason "stripe-error") or not configured
+ * ("stripe-not-configured"). Never 502: Cloudflare replaces an origin 502 with its own HTML page,
+ * so the buyer would never see the message.
  */
 async function createCheckout({ site, db, body, stripe, now = Date.now(), env = process.env }) {
   const input = validateInput(body);
@@ -97,7 +99,7 @@ async function createCheckout({ site, db, body, stripe, now = Date.now(), env = 
     await holds.releaseHold(db, site, registrationId, { reason: "stripe-error", now }).catch((e) =>
       logger.error("hold_release_failed", { registrationId, error: e.message }),
     );
-    throw httpError(502, "We couldn't start checkout. Please try again.");
+    throw httpError(503, "We couldn't start checkout. Please try again.", { reason: "stripe-error" });
   }
 
   try {

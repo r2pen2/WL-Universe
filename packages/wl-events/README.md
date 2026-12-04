@@ -15,7 +15,7 @@ Spec: [docs/specs/WL-28-event-checkout](../../docs/specs/WL-28-event-checkout/re
 |---|---|---|
 | `GET /health`, `GET /liveness` | anyone | `/health` says whether Stripe is configured and which sites are connected |
 | `GET /v1/events/:site/:eventId/availability` | public | `{ onSale, reason, message, ticketPrice, capacity, taken, left, maxQuantity }` |
-| `POST /v1/checkout` | public, 20/IP/15 min | body `{ site, eventId, quantity, name, email, returnOrigin? }` → `{ url }`; 400, 404, 409 (not on sale / sold out), 429, 502, 503 |
+| `POST /v1/checkout` | public, 20/IP/15 min | body `{ site, eventId, quantity, name, email, returnOrigin? }` → `{ url }`; 400, 404, 409 (not on sale / sold out), 429, 503 (`stripe-not-configured`, or `stripe-error` when Stripe refuses; never 502, which Cloudflare would replace) |
 | `POST /v1/webhooks/stripe` | Stripe | the **Connected accounts** webhook, raw body, signature checked |
 | `POST /v1/connect/:site/onboarding-link` | operator key | Stripe-hosted onboarding link; body `{ "createAccount": true }` creates the account first if the site has none |
 | `GET /v1/connect/:site/status` | operator key | `{ connected, chargesEnabled, payoutsEnabled, detailsSubmitted, currentlyDue, ... }` |

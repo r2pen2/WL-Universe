@@ -161,8 +161,8 @@ describe("wl-events (room01890) on the deployed services", { skip, timeout: 5 * 
     assert.ok(ctx.eventCreated, "needs step 2");
     const res = await checkout({});
     if (!stripeReady()) {
-      assert.equal(res.status, 503, res.text);
-      assert.equal(res.body.reason, "stripe-not-configured");
+      assert.equal(res.status, 503, res.text.slice(0, 200));
+      assert.equal(res.body?.reason, "stripe-not-configured");
       tt.diagnostic("no Stripe key on this deploy: checkout answered 503 (stripe-not-configured)");
     } else if (!siteConnected()) {
       assert.equal(res.status, 409, res.text);
@@ -170,10 +170,11 @@ describe("wl-events (room01890) on the deployed services", { skip, timeout: 5 * 
       tt.diagnostic(`${SITE} has no connected account on this deploy: checkout answered 409 (not-connected)`);
     } else {
       // The mapped connected account can't take charges yet, so Stripe refuses the session; wl-events
-      // releases the hold it took and answers 502.
-      assert.equal(res.status, 502, `expected Stripe to refuse the session (502), got ${res.status}: ${res.text}`);
+      // releases the hold it took and answers 503 "stripe-error" (JSON, through Cloudflare).
+      assert.equal(res.status, 503, `expected Stripe to refuse the session (503), got ${res.status}: ${res.text.slice(0, 200)}`);
+      assert.equal(res.body?.reason, "stripe-error", res.text.slice(0, 200));
       assert.equal(res.body.error, "We couldn't start checkout. Please try again.");
-      tt.diagnostic("Stripe refused the Checkout Session (the connected account can't take charges): 502, hold released");
+      tt.diagnostic("Stripe refused the Checkout Session (the connected account can't take charges): 503 stripe-error, hold released");
     }
     const after = await availability();
     assert.equal(after.status, 200, after.text);

@@ -99,7 +99,7 @@ test("404 for an unknown event, 400 for bad input [R2.5]", async () => {
 test("releases the hold when Stripe fails [R2.5, R3.3]", async () => {
   const w = world({ capacity: 2 });
   const stripe = createFakeStripe({ fail: true });
-  await assert.rejects(run(w, stripe), { statusCode: 502 });
+  await assert.rejects(run(w, stripe), { statusCode: 503, reason: "stripe-error" });
   assert.deepEqual(w.db._get("eventCounters-R01/ev1"), { eventId: "ev1", held: 0, paid: 0 });
   const [path] = w.db._paths().filter((p) => p.startsWith("registrations-"));
   assert.equal(w.db._get(path).status, "expired");

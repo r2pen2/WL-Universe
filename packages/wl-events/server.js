@@ -130,7 +130,7 @@ app.post("/v1/checkout", checkoutLimiter, requireStripe, resolveSiteMiddleware, 
     return res.status(200).json({ ok: true, ...result });
   } catch (error) {
     const status = error.statusCode || 500;
-    if (status >= 500 && status !== 503 && status !== 502) logger.error("checkout_failed", { error: error.message });
+    if (status >= 500 && status !== 503) logger.error("checkout_failed", { error: error.message });
     return res.status(status).json({
       ok: false,
       error: status === 500 ? "Something went wrong. Please try again." : error.message,
