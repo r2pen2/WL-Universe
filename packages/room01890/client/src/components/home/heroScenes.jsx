@@ -1,0 +1,730 @@
+/*
+ * Hero scenes (WL-43 / WL-45): isometric SVG, all of it constant data drawn by one renderer
+ * (<HeroScene>). Original artwork, no image assets. All the motion is CSS keyframes in room01890.css.
+ *
+ * - A scene is a table and its surroundings: { id, label, floor, pieces }. `floor` parts fade in
+ *   (`.r01-scene__floor`); `pieces` = { delay, parts, fade?, top? } in painter's order (back to
+ *   front), each dropping in after `delay` ms (`.r01-drop`) or fading in (`fade`). The piece marked
+ *   `top` is the table top: the play mat and the table's contents are drawn right after it.
+ * - Contents (a game, the coffee cups) = { id, label, pieces }, dropped onto the table top.
+ *   GAMES go on the logo table (on a play mat), COFFEE_TABLE_CONTENTS on the coffee table.
+ * - TIMELINE strings them together; Hero.jsx steps through it.
+ * Parts are plain objects (see <Part>): box, poly, disc, cyl, handle, steam, and art (2D artwork
+ * mapped onto a plane).
+ */
+
+/** World units → SVG units. */
+const S = 60;
+const COS30 = Math.cos(Math.PI / 6);
+/** A circle of radius 1 lying flat projects to an ellipse with these semi-axes. */
+const RX = Math.SQRT2 * COS30 * S;
+const RY = Math.SQRT2 * 0.5 * S;
+
+/** Isometric projection: +x runs right-down, +y left-down, +z up. Larger x + y is nearer the viewer. */
+function iso(x, y, z) {
+  return [(x - y) * COS30 * S, (x + y) * 0.5 * S - z * S];
+}
+
+function points(list) {
+  return list
+    .map(([x, y, z]) => iso(x, y, z).map((n) => n.toFixed(1)).join(","))
+    .join(" ");
+}
+
+/* ---------- Part constructors (used to build the scene constants) ---------- */
+
+/** A box; only the faces toward the viewer are drawn. `fill` = [top, +x face (right), +y face (left)]. */
+const box = (x0, x1, y0, y1, z0, z1, fill) => ({ t: "box", b: [x0, x1, y0, y1, z0, z1], fill });
+/** A flat rectangle on the plane z, centred at (dx, dx) with half-sizes hx, hy. */
+const flatRect = (hx, hy, z, style, dx = 0) => ({
+  t: "poly",
+  p: [
+    [-hx + dx, -hy + dx, z],
+    [hx + dx, -hy + dx, z],
+    [hx + dx, hy + dx, z],
+    [-hx + dx, hy + dx, z],
+  ],
+  style,
+});
+const SHADOW = { fill: "rgba(36, 26, 46, 0.28)" };
+
+const PURPLE = ["var(--r01-purple)", "var(--r01-purple-deep)", "var(--r01-purple-mid)"];
+const RED = ["var(--r01-red)", "var(--r01-red-deep)", "var(--r01-red-mid)"];
+const OLIVE = ["var(--r01-olive)", "var(--r01-olive-deep)", "var(--r01-olive-mid)"];
+const DEEP = ["var(--r01-purple-deep)", "var(--r01-purple-deep)", "var(--r01-purple-deep)"];
+
+/**
+ * A chair at (cx, cy) with its backrest on side `back` ("+x", "-x", "+y", "-y"), i.e. facing the
+ * other way. `h` is half the seat width. Returns parts in painter's order.
+ */
+function chair({ at: [cx, cy], back, h = 0.5, seat = [1.2, 1.4], top = 2.75, seatFill = RED, legFill = PURPLE }) {
+  const leg = 0.07;
+  const legs = [
+    [cx - h + 0.1, cy - h + 0.1],
+    [cx + h - 0.1, cy - h + 0.1],
+    [cx - h + 0.1, cy + h - 0.1],
+    [cx + h - 0.1, cy + h - 0.1],
+  ].map(([x, y]) => box(x - leg, x + leg, y - leg, y + leg, 0, seat[0], legFill));
+  const seatBox = box(cx - h, cx + h, cy - h, cy + h, seat[0], seat[1], seatFill);
+  const axis = back[1];
+  const sign = back[0] === "+" ? 1 : -1;
+  const t = 0.28 * h;
+  const outer = (axis === "x" ? cx : cy) + sign * h;
+  const [a0, a1] = sign > 0 ? [outer - t, outer] : [outer, outer + t];
+  const backBox =
+    axis === "x"
+      ? box(a0, a1, cy - h, cy + h, seat[1], top, seatFill)
+      : box(cx - h, cx + h, a0, a1, seat[1], top, seatFill);
+  // Behind the table the backrest is drawn first; in front of it, last.
+  return sign < 0 ? [backBox, ...legs, seatBox] : [...legs, seatBox, backBox];
+}
+
+/** A square mat with a dashed border, plus the table top's shadow. */
+function mat(fill, stroke, shadow = [2, 1.5]) {
+  const m = 3.6;
+  const edge = 0.06;
+  return [
+    box(-m, m, -m, m, 0, edge, fill),
+    flatRect(m - 0.3, m - 0.3, edge, { fill: "none", stroke, strokeWidth: 2, strokeDasharray: "10 8" }),
+    ...(shadow ? [flatRect(shadow[0], shadow[1], edge, SHADOW, 0.4)] : []),
+  ];
+}
+
+/* ---------- The logo table (games are played on it) ---------- */
+
+const TABLE = { x: 2, y: 1.5, legZ: 2.4, backZ: 2.7, topZ: 3 };
+const TABLE_LEGS = [
+  [-1.7, -1.2],
+  [1.7, -1.2],
+  [-1.7, 1.2],
+  [1.7, 1.2],
+]; // back → front
+const tableLeg = ([x, y], fill) => [box(x - 0.13, x + 0.13, y - 0.13, y + 0.13, 0, TABLE.legZ, fill)];
+/** The table's top-face artwork: 300 face units wide (along -y) × 400 tall (along +x). */
+const tableArt = (art, filter) => ({ t: "art", plane: "top", origin: [-TABLE.x, TABLE.y, TABLE.topZ], art, filter });
+
+/* ---------- The logo: the tile table with the Winchester face ---------- */
+
+const TEXT_STYLE = { fontFamily: "var(--r01-display)", fontWeight: 600 };
+
+/** Winchester, MA: a generic town-hall clock tower above the Mystic Lakes as waves. Not the seal. */
+function FaceWinchester() {
+  const wave = (y) => `M45 ${y} q17.5 -12 35 0 t35 0 t35 0 t35 0 t35 0 t35 0`;
+  return (
+    <>
+      <text x="20" y="40" style={{ ...TEXT_STYLE, fontSize: 26, fill: "var(--r01-purple)" }}>
+        01890
+      </text>
+      <rect x="78" y="236" width="52" height="64" style={{ fill: "var(--r01-olive)" }} />
+      <rect x="170" y="236" width="52" height="64" style={{ fill: "var(--r01-olive)" }} />
+      <path d="M72 238 L104 212 L136 238 Z M164 238 L196 212 L228 238 Z" style={{ fill: "var(--r01-olive-deep)" }} />
+      <rect x="124" y="170" width="52" height="130" style={{ fill: "var(--r01-red)" }} />
+      <rect x="130" y="128" width="40" height="44" style={{ fill: "var(--r01-red)" }} />
+      <path d="M140 168 v-18 a10 10 0 0 1 20 0 v18 Z" style={{ fill: "var(--r01-ivory)" }} />
+      <path d="M124 130 L150 52 L176 130 Z" style={{ fill: "var(--r01-purple)" }} />
+      <path d="M150 52 V36" style={{ stroke: "var(--r01-purple)", strokeWidth: 4, strokeLinecap: "round" }} />
+      <circle cx="150" cy="208" r="17" style={{ fill: "var(--r01-ivory)" }} />
+      <path d="M150 208 V196 M150 208 H159" style={{ stroke: "var(--r01-purple)", strokeWidth: 3, strokeLinecap: "round" }} />
+      <rect x="142" y="262" width="16" height="38" rx="8" style={{ fill: "var(--r01-red-deep)" }} />
+      <path d={wave(318)} style={{ fill: "none", stroke: "var(--r01-purple)", strokeWidth: 7, strokeLinecap: "round" }} />
+      <path d={wave(342)} style={{ fill: "none", stroke: "var(--r01-olive)", strokeWidth: 7, strokeLinecap: "round" }} />
+      <path d={wave(366)} style={{ fill: "none", stroke: "var(--r01-purple)", strokeWidth: 7, strokeLinecap: "round" }} />
+    </>
+  );
+}
+
+const TABLE_SCENE = {
+  id: "table",
+  label: "The room01890 logo: a table whose top is a mahjong tile, with four red chairs around it",
+  floor: mat(OLIVE, "var(--r01-cream)"),
+  pieces: [
+    { delay: 260, parts: chair({ at: [0, -2.5], back: "-y" }) },
+    { delay: 320, parts: chair({ at: [-3, 0], back: "-x" }) },
+    ...TABLE_LEGS.map((p, i) => ({ delay: i * 60, parts: tableLeg(p, PURPLE) })),
+    {
+      delay: 520,
+      top: true, // the play mat and the game are drawn right after this piece
+      parts: [
+        box(-TABLE.x, TABLE.x, -TABLE.y, TABLE.y, TABLE.legZ, TABLE.backZ, PURPLE),
+        box(-TABLE.x, TABLE.x, -TABLE.y, TABLE.y, TABLE.backZ, TABLE.topZ, [
+          "var(--r01-ivory)",
+          "var(--r01-tile-shade)",
+          "var(--r01-tile-side)",
+        ]),
+        tableArt(FaceWinchester, "url(#r01-engrave)"),
+      ],
+    },
+    { delay: 380, parts: chair({ at: [3, 0], back: "+x" }) },
+    { delay: 440, parts: chair({ at: [0, 2.5], back: "+y" }) },
+  ],
+};
+
+/* ---------- Meeting: red carpet, rows of chairs facing a projector screen ---------- */
+
+/** What's on the screen: 320 face units wide (along -y) × 180 tall (down). A plain bar chart. */
+function ScreenSlide() {
+  const bars = [
+    [52, 70, "var(--r01-olive)"],
+    [112, 104, "var(--r01-red)"],
+    [172, 84, "var(--r01-purple)"],
+    [232, 128, "var(--r01-olive)"],
+  ];
+  return (
+    <>
+      <rect x="24" y="18" width="150" height="14" rx="3" style={{ fill: "var(--r01-purple)" }} />
+      <rect x="24" y="40" width="96" height="8" rx="3" style={{ fill: "var(--r01-tile-shade)" }} />
+      {bars.map(([x, h, fill]) => (
+        <rect key={x} x={x} y={162 - h} width="40" height={h} style={{ fill }} />
+      ))}
+      <path d="M30 162 H296" style={{ stroke: "var(--r01-plum-ink)", strokeWidth: 3 }} />
+    </>
+  );
+}
+
+const SCREEN = { x: -2.4, y: 1.6, z0: 0.95, z1: 2.75 };
+const MEETING_CHAIRS = [-0.9, 0.5, 1.9]
+  .flatMap((x) => [-1.3, 0, 1.3].map((y) => [x, y]))
+  .sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
+const LENS = [2.8, 0, 1.15];
+
+const MEETING = {
+  id: "meeting",
+  label: "Illustration: rows of chairs on a red carpet, facing a projector screen",
+  floor: mat(RED, "var(--r01-ivory)", null),
+  pieces: [
+    {
+      delay: 0,
+      parts: [
+        box(-2.5, -2.42, -1.54, -1.46, 0, SCREEN.z0, DEEP),
+        box(-2.5, -2.42, 1.46, 1.54, 0, SCREEN.z0, DEEP),
+        box(-2.5, SCREEN.x, -SCREEN.y, SCREEN.y, SCREEN.z0, SCREEN.z1, [
+          "var(--r01-purple-deep)",
+          "var(--r01-ivory)",
+          "var(--r01-purple-deep)",
+        ]),
+        { t: "art", plane: "x", origin: [SCREEN.x, SCREEN.y, SCREEN.z1], art: ScreenSlide },
+        box(-2.55, -2.35, -1.7, 1.7, SCREEN.z1, 2.85, PURPLE),
+      ],
+    },
+    ...MEETING_CHAIRS.map((at, i) => ({
+      delay: 220 + i * 50,
+      parts: chair({ at, back: "+x", h: 0.36, seat: [0.9, 1.04], top: 1.95, seatFill: PURPLE, legFill: DEEP }),
+    })),
+    { delay: 560, parts: [box(2.75, 3.25, -0.25, 0.25, 0, 1.0, DEEP)] },
+    {
+      delay: 640,
+      parts: [box(2.8, 3.2, -0.22, 0.22, 1.0, 1.28, ["var(--r01-ivory)", "var(--r01-tile-shade)", "var(--r01-tile-side)"])],
+    },
+    {
+      delay: 1000,
+      fade: true,
+      parts: [
+        {
+          t: "poly",
+          p: [LENS, [SCREEN.x, -SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z0]],
+          style: { fill: "rgba(255, 251, 240, 0.32)" },
+        },
+      ],
+    },
+  ],
+};
+
+/* ---------- Games played on the logo table ---------- */
+
+/** The play mat that drops onto the table top (covering the logo face) before the first game. */
+const MAT = { x: 1.85, y: 1.35, z0: TABLE.topZ, z1: TABLE.topZ + 0.06 };
+const MZ = MAT.z1;
+const PLAY_MAT = {
+  delay: 0,
+  parts: [
+    box(-MAT.x, MAT.x, -MAT.y, MAT.y, MAT.z0, MAT.z1, OLIVE),
+    flatRect(MAT.x - 0.12, MAT.y - 0.12, MZ, { fill: "none", stroke: "var(--r01-cream)", strokeWidth: 1.5, strokeDasharray: "6 5" }),
+  ],
+};
+/** Flat artwork on the mat: 270 face units wide (along -y) × 370 tall (along +x). */
+const matArt = (art) => ({ t: "art", plane: "top", origin: [-MAT.x, MAT.y, MZ], art });
+
+/* Mahjong, mid-game: four walls (two tiles high, some drawn), four hands, a few discards. */
+const TILE_FACE = ["var(--r01-tile-side)", "var(--r01-tile-shade)", "var(--r01-ivory)"];
+const TILE_DOWN = ["var(--r01-purple)", "var(--r01-tile-shade)", "var(--r01-tile-side)"];
+const MARKS = ["var(--r01-red)", "var(--r01-olive)", "var(--r01-purple)"];
+const STEP = 0.22;
+const along = (n) => Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * STEP);
+
+/** A wall of face-down tiles along x (at y) or along y (at x); `missing` lists [index, layer]. */
+function wall(axis, at, n, missing = []) {
+  const parts = [];
+  along(n).forEach((c, k) => {
+    [0, 1].forEach((layer) => {
+      if (missing.some(([i, l]) => i === k && l === layer)) return;
+      const z0 = MZ + layer * 0.1;
+      parts.push(
+        axis === "x"
+          ? box(c - 0.1, c + 0.1, at - 0.15, at + 0.15, z0, z0 + 0.1, TILE_DOWN)
+          : box(at - 0.15, at + 0.15, c - 0.1, c + 0.1, z0, z0 + 0.1, TILE_DOWN),
+      );
+    });
+  });
+  return parts;
+}
+
+/** A hand of standing tiles; `facing` is the side the faces point to (we see "+x"/"+y" faces). */
+function hand(axis, at, n, facing) {
+  const parts = [];
+  along(n).forEach((c, k) => {
+    const shown = facing[0] === "+";
+    const fill = shown ? TILE_FACE : ["var(--r01-tile-side)", "var(--r01-purple-mid)", "var(--r01-purple)"];
+    const z1 = MZ + 0.28;
+    if (axis === "x") {
+      parts.push(box(c - 0.1, c + 0.1, at - 0.05, at + 0.05, MZ, z1, shown ? fill : [fill[0], fill[1], fill[2]]));
+      if (shown) {
+        const y = at + 0.051;
+        parts.push({ t: "poly", p: [[c - 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.2], [c - 0.05, y, MZ + 0.2]], style: { fill: MARKS[k % 3] } });
+      }
+    } else {
+      parts.push(box(at - 0.05, at + 0.05, c - 0.1, c + 0.1, MZ, z1, shown ? [fill[0], fill[2], fill[1]] : [fill[0], fill[2], fill[1]]));
+      if (shown) {
+        const x = at + 0.051;
+        parts.push({ t: "poly", p: [[x, c - 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.2], [x, c - 0.05, MZ + 0.2]], style: { fill: MARKS[(k + 1) % 3] } });
+      }
+    }
+  });
+  return parts;
+}
+
+const DISCARDS = [
+  [-0.45, -0.3],
+  [-0.23, -0.3],
+  [-0.01, -0.3],
+  [-0.45, 0.02],
+  [-0.23, 0.02],
+  [0.32, -0.12],
+];
+
+const MAHJONG_GAME = {
+  id: "mahjong",
+  label: "Illustration: a mahjong game in progress on a mat on the room01890 table",
+  pieces: [
+    { delay: 0, parts: hand("x", -1.15, 7, "-y") },
+    { delay: 60, parts: hand("y", -1.6, 6, "-x") },
+    { delay: 140, parts: wall("x", -0.78, 9, [[7, 1], [8, 1], [8, 0]]) },
+    { delay: 200, parts: wall("y", -1.3, 5, [[0, 1]]) },
+    {
+      delay: 300,
+      parts: DISCARDS.flatMap(([x, y], k) => [
+        box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? "var(--r01-ivory)" : c))),
+        { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % 3] } },
+      ]),
+    },
+    { delay: 260, parts: wall("y", 1.3, 5, [[4, 1], [3, 1]]) },
+    { delay: 340, parts: wall("x", 0.78, 9, [[0, 1]]) },
+    { delay: 420, parts: hand("y", 1.6, 6, "+x") },
+    { delay: 480, parts: hand("x", 1.15, 7, "+y") },
+  ],
+};
+
+/* Cards: red, white and black. Three hands face-down, one face-up, a trick in the middle. */
+const INK = "#1d1a1e";
+const SUITS = {
+  heart: "M0 7 C-11 -1 -8 -11 -2 -9 Q0 -8 0 -5 Q0 -8 2 -9 C8 -11 11 -1 0 7 Z",
+  diamond: "M0 -10 L7 0 L0 10 L-7 0 Z",
+  spade: "M0 -9 C11 0 8 9 2 6 Q1 5 0.8 4 L3 10 H-3 L-0.8 4 Q-1 5 -2 6 C-8 9 -11 0 0 -9 Z",
+  club: "M0 -9 a4.6 4.6 0 1 1 0.1 0 Z M-5 -1 a4.6 4.6 0 1 1 0.1 0 Z M5 -1 a4.6 4.6 0 1 1 0.1 0 Z M-0.9 2 L-3 10 H3 L0.9 2 Z",
+};
+const isRed = (suit) => suit === "heart" || suit === "diamond";
+
+/** One card, centred on (0, 0), 40 × 56 face units. `card` = [rank, suit] or null for its back. */
+function Card({ card, transform }) {
+  if (!card) {
+    return (
+      <g transform={transform}>
+        <rect x="-20" y="-28" width="40" height="56" rx="4" style={{ fill: INK, stroke: "#ffffff", strokeWidth: 2 }} />
+        <rect x="-14" y="-22" width="28" height="44" rx="2" style={{ fill: "none", stroke: "var(--r01-red)", strokeWidth: 2 }} />
+      </g>
+    );
+  }
+  const [rank, suit] = card;
+  const color = isRed(suit) ? "var(--r01-red)" : INK;
+  return (
+    <g transform={transform}>
+      <rect x="-20" y="-28" width="40" height="56" rx="4" style={{ fill: "#ffffff", stroke: INK, strokeWidth: 1.5 }} />
+      <text x="-16" y="-13" style={{ ...TEXT_STYLE, fontSize: 12, fill: color }}>
+        {rank}
+      </text>
+      <path d={SUITS[suit]} transform="translate(0 4) scale(1.1)" style={{ fill: color }} />
+    </g>
+  );
+}
+
+/** A fanned hand at (x, y), rotated `rot` degrees (0 = the player sits below it). */
+const fan = (x, y, rot, cards) =>
+  function Fan() {
+    const spread = 14;
+    return (
+      <g transform={`translate(${x} ${y}) rotate(${rot})`}>
+        {cards.map((card, i) => (
+          <Card key={i} card={card} transform={`rotate(${(i - (cards.length - 1) / 2) * spread} 0 60)`} />
+        ))}
+      </g>
+    );
+  };
+const BACKS = [null, null, null, null, null];
+
+function Trick() {
+  return (
+    <>
+      {[0, 1, 2].map((i) => (
+        <Card key={i} card={null} transform={`translate(${70 - i * 1.5} ${185 - i * 1.5})`} />
+      ))}
+      <Card card={["7", "heart"]} transform="translate(135 160) rotate(-12)" />
+      <Card card={["9", "spade"]} transform="translate(160 192) rotate(8)" />
+      <Card card={["Q", "heart"]} transform="translate(124 206) rotate(20)" />
+    </>
+  );
+}
+
+const CARD_GAME = {
+  id: "cards",
+  label: "Illustration: a card game in progress on the room01890 table",
+  pieces: [
+    { delay: 0, parts: [matArt(fan(135, 60, 180, BACKS))] },
+    { delay: 90, parts: [matArt(fan(232, 185, -90, BACKS))] },
+    { delay: 180, parts: [matArt(fan(38, 185, 90, BACKS))] },
+    {
+      delay: 270,
+      parts: [
+        matArt(
+          fan(135, 312, 0, [
+            ["A", "spade"],
+            ["K", "heart"],
+            ["10", "club"],
+            ["J", "diamond"],
+            ["5", "heart"],
+          ]),
+        ),
+      ],
+    },
+    { delay: 400, parts: [matArt(Trick)] },
+  ],
+};
+
+/*
+ * Boards (checkers on the logo table, chess on the coffee table): 8 × 8 squares centred on
+ * (cx, cy), half-size h, lying on the surface at z. `cell(i, j)` = centre of row i (along x),
+ * column j (along y).
+ */
+function makeBoard({ cx = 0, cy = 0, h, z }) {
+  const sq = (2 * h) / 8;
+  const z1 = z + 0.08;
+  return {
+    sq,
+    z1,
+    cell: (i, j) => [cx - h + sq * (i + 0.5), cy - h + sq * (j + 0.5)],
+    piece: (light, dark, edge) => ({
+      delay: 0,
+      parts: [
+        box(cx - h, cx + h, cy - h, cy + h, z, z1, edge),
+        {
+          t: "art",
+          plane: "top",
+          origin: [cx - h, cy + h, z1],
+          scale: (2 * h) / 2.4, // the artwork is 240 face units square
+          art: function Squares() {
+            return (
+              <>
+                <rect width="240" height="240" style={{ fill: light }} />
+                {Array.from({ length: 64 }, (_, n) => [n % 8, Math.floor(n / 8)])
+                  .filter(([c, r]) => (c + r) % 2 === 1)
+                  .map(([c, r]) => (
+                    <rect key={`${c}-${r}`} x={c * 30} y={r * 30} width="30" height="30" style={{ fill: dark }} />
+                  ))}
+              </>
+            );
+          },
+        },
+      ],
+    }),
+  };
+}
+
+/** Sorts placed pieces back to front and staggers their drops after the board. */
+const placePieces = (list, build, start = 200, gap = 35) =>
+  [...list]
+    .map((spec) => ({ spec, at: build.at(spec) }))
+    .sort((a, b) => a.at[0] + a.at[1] - (b.at[0] + b.at[1]))
+    .map(({ spec }, k) => ({ delay: start + k * gap, parts: build(spec) }));
+
+/* Checkers, mid-game, on the logo table: discs on the dark squares; `true` = crowned (stacked). */
+const CHECKERS_BOARD = makeBoard({ h: 1.2, z: MZ });
+const CHECKER_FILL = { r: ["var(--r01-red-mid)", "var(--r01-red-deep)"], b: ["#3a2f45", "var(--r01-plum-ink)"] };
+const checker = ([i, j, side, king]) => {
+  const [x, y] = CHECKERS_BOARD.cell(i, j);
+  const z = CHECKERS_BOARD.z1;
+  const fill = CHECKER_FILL[side];
+  const parts = [{ t: "cyl", c: [x, y], r: 0.12, z: [z, z + 0.06], fill }];
+  if (king) parts.push({ t: "cyl", c: [x, y], r: 0.12, z: [z + 0.06, z + 0.12], fill });
+  parts.push({ t: "disc", c: [x, y, z + (king ? 0.12 : 0.06)], r: 0.07, style: { fill: "none", stroke: fill[1], strokeWidth: 2 } });
+  return parts;
+};
+checker.at = ([i, j]) => CHECKERS_BOARD.cell(i, j);
+const CHECKERS_POSITION = [
+  [0, 1, "b"], [0, 5, "b"], [1, 2, "b"], [1, 6, "b"], [2, 1, "b"], [2, 3, "b"], [3, 6, "b"], [4, 3, "r", true],
+  [4, 5, "r"], [5, 0, "r"], [5, 4, "r"], [6, 1, "r"], [6, 5, "r"], [7, 2, "r"], [3, 4, "b", true],
+];
+
+const CHECKERS_GAME = {
+  id: "checkers",
+  label: "Illustration: a checkers game in progress on the room01890 table",
+  pieces: [
+    CHECKERS_BOARD.piece("var(--r01-cream)", "var(--r01-olive-deep)", ["var(--r01-red)", "var(--r01-red-deep)", "var(--r01-red-mid)"]),
+    ...placePieces(CHECKERS_POSITION, checker),
+  ],
+};
+
+/** The games played on the logo table, in order. Add one by appending a { id, label, pieces }. */
+export const GAMES = [MAHJONG_GAME, CARD_GAME, CHECKERS_GAME];
+
+/* ---------- The coffee table: round, wood grain, two chairs; its contents swap like the games ---------- */
+
+const WOOD = { top: "#b27b4a", side: "#8a5a31", grain: "#94622f", dark: "#5e3a1f" };
+const COFFEE_Z = 2.38;
+const CUPS = [
+  [0.5, -0.45],
+  [-0.55, 0.35],
+]; // back → front
+const cup = ([x, y]) => [
+  { t: "disc", c: [x, y, COFFEE_Z], r: 0.34, style: { fill: "var(--r01-ivory)", stroke: "var(--r01-tile-shade)", strokeWidth: 2 } },
+  { t: "cyl", c: [x, y], r: 0.2, z: [COFFEE_Z, COFFEE_Z + 0.3], fill: ["var(--r01-ivory)", "var(--r01-tile-side)"] },
+  { t: "handle", c: [x + 0.17, y - 0.17, COFFEE_Z + 0.15] },
+  { t: "disc", c: [x, y, COFFEE_Z + 0.3], r: 0.15, style: { fill: WOOD.dark } },
+  { t: "steam", c: [x, y, COFFEE_Z + 0.35] },
+];
+
+/** Wood grain on the round top, drawn flat (face units = world units × 100, centred). */
+function Grain() {
+  return (
+    <g style={{ fill: "none", stroke: WOOD.grain, strokeWidth: 2.5, strokeLinecap: "round" }}>
+      <ellipse cx="-10" cy="6" rx="128" ry="112" />
+      <ellipse cx="-14" cy="8" rx="92" ry="80" />
+      <ellipse cx="-18" cy="10" rx="54" ry="46" />
+      <ellipse cx="-20" cy="12" rx="18" ry="14" />
+      <path d="M-150 -40 Q-60 -70 40 -150 M60 140 Q100 60 150 30" />
+    </g>
+  );
+}
+
+const COFFEE_TABLE = {
+  id: "coffee-table",
+  label: "Illustration: a round wooden coffee table with two chairs",
+  floor: [
+    { t: "disc", c: [0, 0, 0], r: 3.3, style: { fill: "var(--r01-olive)" } },
+    { t: "disc", c: [0, 0, 0.01], r: 3.0, style: { fill: "none", stroke: "var(--r01-cream)", strokeWidth: 2, strokeDasharray: "10 8" } },
+    { t: "disc", c: [0.4, 0.4, 0.02], r: 1.6, style: SHADOW },
+  ],
+  pieces: [
+    { delay: 200, parts: chair({ at: [0, -2.5], back: "-y" }) },
+    {
+      delay: 0,
+      parts: [
+        { t: "cyl", c: [0, 0], r: 0.75, z: [0, 0.12], fill: [WOOD.side, WOOD.dark] },
+        { t: "cyl", c: [0, 0], r: 0.16, z: [0.12, 2.2], fill: [WOOD.side, WOOD.dark] },
+      ],
+    },
+    {
+      delay: 380,
+      top: true, // the table's contents are drawn right after this piece
+      parts: [
+        { t: "cyl", c: [0, 0], r: 1.6, z: [2.2, COFFEE_Z], fill: [WOOD.top, WOOD.side] },
+        { t: "art", plane: "top", origin: [0, 0, COFFEE_Z], art: Grain },
+      ],
+    },
+    { delay: 300, parts: chair({ at: [3, 0], back: "+x" }) },
+  ],
+};
+
+const COFFEE_CHAT = {
+  id: "coffee",
+  label: "Illustration: a round wooden coffee table with two cups of coffee",
+  pieces: CUPS.map((c, i) => ({ delay: i * 90, parts: cup(c) })),
+};
+
+/* Chess, mid-game, on the coffee table. Pieces are stacks of cylinders; [i, j, kind, side]. */
+const CHESS_BOARD = makeBoard({ h: 0.95, z: COFFEE_Z });
+const CHESS_LIGHT = ["var(--r01-ivory)", "var(--r01-tile-shade)"];
+const CHESS_DARK = ["#3a2f45", "var(--r01-plum-ink)"];
+/** [radius, z0, z1] layers, sized for 0.3 squares; scaled to the board. */
+const CHESS_SHAPES = {
+  pawn: [[0.1, 0, 0.04], [0.055, 0.04, 0.18], [0.075, 0.18, 0.25]],
+  rook: [[0.11, 0, 0.05], [0.08, 0.05, 0.28], [0.1, 0.28, 0.35]],
+  bishop: [[0.11, 0, 0.05], [0.065, 0.05, 0.3], [0.08, 0.3, 0.38], [0.03, 0.38, 0.42]],
+  knight: [[0.11, 0, 0.05], [0.08, 0.05, 0.22], [0.07, 0.22, 0.34], [0.05, 0.34, 0.38]],
+  queen: [[0.12, 0, 0.05], [0.075, 0.05, 0.36], [0.1, 0.36, 0.42], [0.04, 0.42, 0.47]],
+  king: [[0.12, 0, 0.05], [0.08, 0.05, 0.4], [0.1, 0.4, 0.45]],
+};
+const chessPiece = ([i, j, kind, side]) => {
+  const [x, y] = CHESS_BOARD.cell(i, j);
+  const k = CHESS_BOARD.sq / 0.3;
+  const z = CHESS_BOARD.z1;
+  const fill = side === "w" ? CHESS_LIGHT : CHESS_DARK;
+  const parts = CHESS_SHAPES[kind].map(([r, z0, z1]) => ({ t: "cyl", c: [x, y], r: r * k, z: [z + z0 * k, z + z1 * k], fill }));
+  if (kind === "king") {
+    const c = [fill[1], fill[1], fill[1]];
+    const t = 0.02 * k;
+    const zc = z + 0.45 * k;
+    parts.push(box(x - t, x + t, y - t, y + t, zc, zc + 0.14 * k, c), box(x - t, x + t, y - 3 * t, y + 3 * t, zc + 0.07 * k, zc + 0.11 * k, c));
+  }
+  return parts;
+};
+chessPiece.at = ([i, j]) => CHESS_BOARD.cell(i, j);
+const CHESS_POSITION = [
+  [0, 0, "rook", "b"], [0, 4, "king", "b"], [0, 7, "rook", "b"], [1, 1, "pawn", "b"], [1, 2, "pawn", "b"],
+  [2, 5, "knight", "b"], [3, 3, "pawn", "b"], [2, 2, "bishop", "b"],
+  [4, 4, "pawn", "w"], [5, 2, "knight", "w"], [4, 6, "queen", "w"], [6, 0, "pawn", "w"], [6, 6, "pawn", "w"],
+  [7, 0, "rook", "w"], [7, 3, "king", "w"], [6, 4, "bishop", "w"],
+];
+
+const CHESS_GAME = {
+  id: "chess",
+  label: "Illustration: a chess game in progress on a round wooden coffee table",
+  pieces: [
+    CHESS_BOARD.piece("var(--r01-ivory)", "var(--r01-purple-mid)", ["var(--r01-purple)", "var(--r01-purple-deep)", "var(--r01-purple-mid)"]),
+    ...placePieces(CHESS_POSITION, chessPiece),
+  ],
+};
+
+/** What goes on the coffee table, in order. Add to it like GAMES. */
+export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
+
+/**
+ * What the hero shows, in order; it loops. Each step is a scene (a table), optionally with the
+ * play mat and some contents on it (`game`: a game, or the coffee cups), and `ms` = how long it
+ * stays up (assembling + hold). The first step, the logo table on its own, is what every visitor
+ * sees first and the static reduced-motion view. `gameDelay` holds contents back until the table
+ * (or the mat) has landed. Same table → only the contents swap; new table → the scene swaps.
+ */
+export const TIMELINE = [
+  { scene: TABLE_SCENE, ms: 5000 },
+  ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
+  { scene: MEETING, ms: 5400 },
+  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 5000 })),
+];
+
+/* ---------- Renderer ---------- */
+
+/** Maps 2D artwork (face units, 0.01 world units each) onto a plane: "top" (z = const) or "x". */
+function artMatrix(plane, [x, y, z], scale = 1) {
+  const [e, f] = iso(x, y, z);
+  const k = 0.01 * S * scale;
+  // Face-right runs along -y on both planes; face-down runs along +x on the top, -z on an x face.
+  return plane === "top"
+    ? `matrix(${COS30 * k} ${-0.5 * k} ${COS30 * k} ${0.5 * k} ${e.toFixed(2)} ${f.toFixed(2)})`
+    : `matrix(${COS30 * k} ${-0.5 * k} 0 ${k} ${e.toFixed(2)} ${f.toFixed(2)})`;
+}
+
+function Part({ part }) {
+  switch (part.t) {
+    case "box": {
+      const [x0, x1, y0, y1, z0, z1] = part.b;
+      const f = part.fill;
+      return (
+        <>
+          <polygon points={points([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]])} style={{ fill: f[1] }} />
+          <polygon points={points([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]])} style={{ fill: f[2] }} />
+          <polygon points={points([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]])} style={{ fill: f[0] }} />
+        </>
+      );
+    }
+    case "poly":
+      return <polygon points={points(part.p)} style={part.style} />;
+    case "disc": {
+      const [cx, cy] = iso(...part.c);
+      return <ellipse cx={cx} cy={cy} rx={part.r * RX} ry={part.r * RY} style={part.style} />;
+    }
+    case "cyl": {
+      // Side: down the left edge, round the near half of the bottom, up the right edge; then the top.
+      const [x, y] = part.c;
+      const rx = part.r * RX;
+      const ry = part.r * RY;
+      const [cx, bottom] = iso(x, y, part.z[0]);
+      const [, top] = iso(x, y, part.z[1]);
+      const d = `M${cx - rx} ${top} L${cx - rx} ${bottom} A${rx} ${ry} 0 0 0 ${cx + rx} ${bottom} L${cx + rx} ${top} Z`;
+      return (
+        <>
+          <path d={d} style={{ fill: part.fill[1] }} />
+          <ellipse cx={cx} cy={top} rx={rx} ry={ry} style={{ fill: part.fill[0] }} />
+        </>
+      );
+    }
+    case "handle": {
+      const [cx, cy] = iso(...part.c);
+      return <ellipse cx={cx + 4} cy={cy} rx="6" ry="7" style={{ fill: "none", stroke: "var(--r01-tile-side)", strokeWidth: 3.5 }} />;
+    }
+    case "steam": {
+      const [cx, cy] = iso(...part.c);
+      return (
+        <g className="r01-steam">
+          <path d={`M${cx - 4} ${cy} q-6 -8 0 -16 t0 -16`} />
+          <path d={`M${cx + 5} ${cy - 4} q-6 -8 0 -16 t0 -16`} />
+        </g>
+      );
+    }
+    case "art": {
+      const Art = part.art;
+      return (
+        <g transform={artMatrix(part.plane, part.origin, part.scale)} filter={part.filter}>
+          <Art />
+        </g>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+const Parts = ({ parts }) => parts.map((part, i) => <Part key={i} part={part} />);
+
+/** A list of pieces: each drops in (or fades in) after its delay, plus `offset`. */
+const Pieces = ({ pieces, offset = 0 }) =>
+  pieces.map((piece, i) => (
+    <g key={i} className={piece.fade ? "r01-scene__fade" : "r01-drop"} style={{ animationDelay: `${piece.delay + offset}ms` }}>
+      <Parts parts={piece.parts} />
+    </g>
+  ));
+
+/**
+ * Draws one TIMELINE step. Remount it (new `key`) to replay the scene's drop-in; the mat and the
+ * game are keyed on their own, so a new game drops in on the table that's already there.
+ * `leaving`: "scene" fades the whole picture out, "game" lifts the current game off.
+ */
+export function HeroScene({ step, leaving = null }) {
+  const { scene, mat, game, gameDelay = 0 } = step;
+  return (
+    <svg
+      className={`r01-scene${leaving === "scene" ? " r01-scene--out" : ""}`}
+      viewBox="-390 -300 780 540"
+      role="img"
+      aria-label={game ? game.label : scene.label}
+    >
+      <defs>
+        <filter id="r01-engrave" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+          <feDropShadow dx="-1.6" dy="-1.6" stdDeviation="0.4" floodColor="#2e1a45" floodOpacity="0.55" result="lip" />
+          <feDropShadow in="lip" dx="1.6" dy="1.6" stdDeviation="0.3" floodColor="#ffffff" floodOpacity="0.9" />
+        </filter>
+      </defs>
+      <g className="r01-scene__floor">
+        <Parts parts={scene.floor} />
+      </g>
+      {scene.pieces.map((piece, i) => (
+        <g key={i}>
+          <Pieces pieces={[piece]} />
+          {piece.top && mat && <Pieces key="mat" pieces={[PLAY_MAT]} />}
+          {piece.top && game && (
+            <g key={game.id} className={leaving === "game" ? "r01-lift" : undefined}>
+              <Pieces pieces={game.pieces} offset={gameDelay} />
+            </g>
+          )}
+        </g>
+      ))}
+    </svg>
+  );
+}
