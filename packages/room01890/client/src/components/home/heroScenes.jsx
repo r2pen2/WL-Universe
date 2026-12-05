@@ -191,7 +191,7 @@ const ROOM_CHAIR = { legFill: ["var(--r01-grey-600)", "var(--r01-black-mid)", "v
  * The same nine chairs in both arrangements, index-matched: rows of three facing the screen
  * (backrests toward +x), then a circle of nine facing in. Both lists are ordered by angle around
  * the room's centre, and each chair's circle seat is three places (~120°) further round, so the
- * chairs spiral the same way into the circle (see GlideChair).
+ * chairs spiral the same way into the circle (see RoomChairs).
  */
 const byAngle = (p, q) => Math.atan2(p.c[1], p.c[0]) - Math.atan2(q.c[1], q.c[0]);
 const ROW_SEATS = [-0.9, 0.5, 1.9].flatMap((x) => [-1.3, 0, 1.3].map((y) => ({ c: [x, y], a: 0 }))).sort(byAngle);
@@ -205,8 +205,8 @@ const ROOM = {
   id: "room",
   label: "Illustration: a room with a red carpet",
   floor: mat(RED, "var(--r01-white)", null),
-  // Contents' pieces go in three layers: "back" (behind the chairs), "mid" (sorted in among the
-  // chairs at depth `midDepth`) and "front". The chairs come from the contents' `chairs`.
+  // Contents' pieces go in two layers: "back" (behind the chairs) and "front". The chairs come
+  // from the contents' `chairs` (see RoomChairs).
   pieces: [{ contents: "back" }, { chairs: true }, { contents: "front" }],
 };
 
@@ -636,26 +636,12 @@ const CHESS_GAME = {
 /** What goes on the coffee table, in order. Add to it like GAMES. */
 export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
 
-/* The circle: after the projector lifts out and the chairs glide round, a small round coffee
-   table (the coffee table's, scaled down) drops into the middle. */
-const SMALL_TABLE_Z = 1.15;
+/* The circle: after the projector lifts out, the chairs spiral round into a ring. */
 const CIRCLE_SET = {
   id: "circle",
-  label: "Illustration: nine chairs in a circle on a red carpet around a small round coffee table",
+  label: "Illustration: nine chairs in a circle on a red carpet",
   chairs: CIRCLE_SEATS,
-  midDepth: 0,
-  pieces: [
-    {
-      layer: "mid",
-      delay: 1700, // after the chairs have spiralled into the circle (8 × GLIDE_STAGGER + GLIDE_MS)
-      parts: [
-        { t: "cyl", c: [0, 0], r: 0.4, z: [0, 0.07], fill: [WOOD.side, WOOD.dark] },
-        { t: "cyl", c: [0, 0], r: 0.09, z: [0.07, SMALL_TABLE_Z - 0.1], fill: [WOOD.side, WOOD.dark] },
-        { t: "cyl", c: [0, 0], r: 0.75, z: [SMALL_TABLE_Z - 0.1, SMALL_TABLE_Z], fill: [WOOD.top, WOOD.side] },
-        { t: "art", plane: "top", origin: [0, 0, SMALL_TABLE_Z], scale: 0.47, art: Grain },
-      ],
-    },
-  ],
+  pieces: [],
 };
 
 /** What happens in the room, in order. Add to it like GAMES. */
@@ -818,52 +804,69 @@ const INWARD = { "-x": [1, 0], "+x": [-1, 0], "-y": [0, 1], "+y": [0, -1] };
 /** Room chairs spiral to new seats: each takes GLIDE_MS, starting GLIDE_STAGGER ms after the last. */
 const GLIDE_MS = 1000;
 const GLIDE_STAGGER = 70;
+const DROP_DONE_MS = 220 + 8 * 50 + 630; // the last chair's first drop (see .r01-drop)
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const TAU = 2 * Math.PI;
 const polar = ([x, y]) => [Math.hypot(x, y), Math.atan2(y, x)];
 
+/** Chair k's pose `elapsed` ms into a spiral from `from` to `to` (world space, about the centre). */
+function spiralPose(from, to, k, elapsed) {
+  const t = ease(Math.min(1, Math.max(0, (elapsed - k * GLIDE_STAGGER) / GLIDE_MS)));
+  if (t === 1) return to;
+  const [r0, a0] = polar(from.c);
+  const [r1, a1] = polar(to.c);
+  const sweep = (((a1 - a0) % TAU) + TAU) % TAU; // forward, 0..360°
+  const turn = Math.atan2(Math.sin(to.a - from.a), Math.cos(to.a - from.a));
+  const r = r0 + (r1 - r0) * t;
+  const a = a0 + sweep * t;
+  return { c: [r * Math.cos(a), r * Math.sin(a)], a: from.a + turn * t };
+}
+
 /**
- * A room chair that drops in once, then, whenever its seat changes, spirals there: in world space
- * about the room's centre, the angle sweeps forward (counter-clockwise) and the radius eases to the
- * seat's, while the chair turns to its new facing. requestAnimationFrame re-projects just this
- * chair each frame. The seats are constants, so a new `seat` object means a new place to go.
+ * The room's chairs. They drop in once; whenever the seats change they spiral to their new ones
+ * (one requestAnimationFrame loop for all of them). Every frame they're drawn back to front by
+ * where they are right now, so they never overlap wrongly. Each chair keeps its key; the drop
+ * class comes off once the drop is over, so re-ordering the chairs can't replay it.
  */
-function GlideChair({ seat, index }) {
-  const [pose, setPose] = useState(seat);
-  const current = useRef(seat);
+function RoomChairs({ seats }) {
+  const [poses, setPoses] = useState(seats);
+  const [dropped, setDropped] = useState(false);
+  const shown = useRef(seats);
   useEffect(() => {
-    const from = current.current;
-    if (from === seat) return undefined;
-    const [r0, t0] = polar(from.c);
-    const [r1, t1] = polar(seat.c);
-    const sweep = (((t1 - t0) % TAU) + TAU) % TAU; // forward, 0..360°
-    const turn = Math.atan2(Math.sin(seat.a - from.a), Math.cos(seat.a - from.a));
-    const start = performance.now() + index * GLIDE_STAGGER;
+    const id = setTimeout(() => setDropped(true), DROP_DONE_MS);
+    return () => clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    const from = shown.current;
+    if (from === seats) return undefined;
+    const start = performance.now();
+    const total = (seats.length - 1) * GLIDE_STAGGER + GLIDE_MS;
     let frame;
     const tick = (now) => {
-      const k = ease(Math.min(1, Math.max(0, (now - start) / GLIDE_MS)));
-      const r = r0 + (r1 - r0) * k;
-      const t = t0 + sweep * k;
-      const next = k === 1 ? seat : { c: [r * Math.cos(t), r * Math.sin(t)], a: from.a + turn * k };
-      current.current = next;
-      setPose(next);
-      if (k < 1) frame = requestAnimationFrame(tick);
+      const elapsed = now - start;
+      const next = elapsed >= total ? seats : seats.map((to, k) => spiralPose(from[k], to, k, elapsed));
+      shown.current = next;
+      setPoses(next);
+      if (elapsed < total) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [seat, index]);
-  return (
-    <g className="r01-drop" style={{ animationDelay: `${220 + index * 50}ms` }}>
-      <Parts parts={rotChair(pose.c, pose.a, ROOM_CHAIR)} />
-    </g>
-  );
+  }, [seats]);
+  return poses
+    .map((pose, k) => ({ pose, k }))
+    .sort((p, q) => p.pose.c[0] + p.pose.c[1] - (q.pose.c[0] + q.pose.c[1]))
+    .map(({ pose, k }) => (
+      <g key={k} className={dropped ? undefined : "r01-drop"} style={dropped ? undefined : { animationDelay: `${220 + k * 50}ms` }}>
+        <Parts parts={rotChair(pose.c, pose.a, ROOM_CHAIR)} />
+      </g>
+    ));
 }
 
 function SceneLayer({ step, next = null, out = false, leaving = null }) {
   const { scene, mat, game, gameDelay = 0 } = step;
   const by = game?.chairsIn ?? 0;
   const lift = leaving === "game" ? "r01-lift" : undefined;
-  /** The contents' pieces in one layer ("back" | "mid" | "front"; unmarked pieces are "front"). */
+  /** The contents' pieces in one layer ("back" | "front"; unmarked pieces are "front"). */
   const layer = (name) => {
     const pieces = game ? game.pieces.filter((p) => (p.layer ?? "front") === name) : [];
     return pieces.length ? (
@@ -880,16 +883,7 @@ function SceneLayer({ step, next = null, out = false, leaving = null }) {
       {scene.pieces.map((piece, i) => {
         if (piece.contents) return <g key={i}>{layer(piece.contents)}</g>;
         if (piece.chairs) {
-          // The room's chairs and the contents' "mid" pieces, sorted back to front by where the
-          // chairs are headed. Keys stay put, so the chairs glide instead of remounting.
-          const seats = game?.chairs ?? [];
-          const items = seats.map((seat, k) => ({
-            depth: seat.c[0] + seat.c[1],
-            el: <GlideChair key={`chair-${k}`} seat={seat} index={k} />,
-          }));
-          const mid = layer("mid");
-          if (mid) items.push({ depth: game.midDepth ?? 0, el: mid });
-          return <g key={i}>{items.sort((p, q) => p.depth - q.depth).map((item) => item.el)}</g>;
+          return <g key={i}>{game?.chairs && <RoomChairs seats={game.chairs} />}</g>;
         }
         if (piece.seat) {
           // A movable chair: keyed by where it sits, so moving it drops a new one in; it lifts off
