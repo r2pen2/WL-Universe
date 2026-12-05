@@ -648,12 +648,12 @@ const CHESS_GAME = {
 };
 
 /*
- * The moves (heroChess.js): Fischer's 17...Be6!! and the windmill, one move per turn every
+ * The moves (heroChess.js): Fischer's 17...Be6!!, 18.Bxb6 and 18...Bxc4+, one move every
  * CHESS_TURN_MS, each an eased CHESS_MOVE_MS glide; a captured piece fades out.
  */
-const CHESS_FIRST_MS = 1600; // after the men have landed
-const CHESS_TURN_MS = 1900;
-const CHESS_MOVE_MS = 850;
+const CHESS_FIRST_MS = 1700; // after the men have landed
+const CHESS_TURN_MS = 1300;
+const CHESS_MOVE_MS = 700;
 
 /** What goes on the coffee table, in order. Add to it like GAMES. */
 export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
@@ -680,7 +680,7 @@ export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
   ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
   ...ROOM_CONTENTS.map((game, i) => ({ scene: ROOM, game, ms: i === 0 ? 5400 : 6400 })),
-  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 28000 })),
+  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 6000 })),
 ];
 
 /* ---------- Renderer ---------- */
