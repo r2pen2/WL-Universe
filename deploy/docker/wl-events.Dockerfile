@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # wl-events (WL-28). Like node-express.Dockerfile, but keeps the repo layout so the service can load
 # the shared files it needs: server-legos cmsCollections.js / siteHealth.js and web-legos
-# api/events.js and api/storefront.js (the on-sale and storefront rules the site uses too). Node 24 loads that ES module with require().
+# api/events.js, api/storefront.js and api/booking.js (the on-sale, storefront and booking rules the site uses too). Node 24 loads that ES module with require().
 # Build context: monorepo root.
 
 ARG NODE_IMAGE=node:24-bookworm-slim
@@ -21,7 +21,7 @@ ENV NODE_PATH=/repo/packages/wl-events/node_modules
 
 WORKDIR /repo
 COPY packages/server-legos/cmsCollections.js packages/server-legos/siteHealth.js ./packages/server-legos/
-COPY packages/web-legos/api/events.js packages/web-legos/api/storefront.js ./packages/web-legos/api/
+COPY packages/web-legos/api/events.js packages/web-legos/api/storefront.js packages/web-legos/api/booking.js ./packages/web-legos/api/
 COPY packages/wl-events ./packages/wl-events
 COPY --from=deps /repo/packages/wl-events/node_modules ./packages/wl-events/node_modules
 

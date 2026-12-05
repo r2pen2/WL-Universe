@@ -1,44 +1,28 @@
-import { useContext, useEffect } from "react";
-import { Link } from "react-router-dom";
-import { AnalyticsManager } from "../libraries/Web-Legos/api/analytics.ts";
-import { Header, Image, Text } from "../components/Wl.jsx";
-import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
+import { Navigate } from "react-router-dom";
+import { isBookable, visitorPicksLength } from "../libraries/Web-Legos/api/booking.js";
+import { useOfferings } from "../components/storefront/storefront.js";
 
-/** "Book Online": breadcrumb, "Our Services" and the Consultation service card. */
+/** The consultation offering: one named "Consultation", else the first fixed-length one. */
+export function consultationOffering(offerings) {
+  const active = (offerings || []).filter(isBookable);
+  return active.find((o) => /consult/i.test(o.name || "")) || active.find((o) => !visitorPicksLength(o)) || null;
+}
+
+/**
+ * /book-online (WL-39, R5.1): the old Wix "Book Online" page. It now sends visitors to /book with the
+ * consultation picked, so links to it keep working.
+ */
 export default function BookOnline() {
-  const { analyticsManager } = useContext(AnalyticsManager.Context);
-
-  useEffect(() => {
-    document.title = "Book Online | Room 01890";
-    analyticsManager?.logPageView("book-online");
-  }, [analyticsManager]);
-
-  return (
-    <section className="r01-services">
-      <nav aria-label="Breadcrumbs" className="r01-breadcrumb">
-        <Link to="/">Home</Link>
-        <BreadcrumbChevron className="r01-breadcrumb__chevron" aria-hidden="true" />
-        <span aria-current="page">Services</span>
-      </nav>
-
-      <Header id="services-header" level={1} className="r01-services__title" />
-
-      <article className="r01-service">
-        <div className="r01-service__media">
-          <Image id="service-consultation-image" className="r01-cover" loading="eager" />
+  const { offerings, loaded } = useOfferings();
+  if (!loaded) {
+    return (
+      <section className="r01-evpage">
+        <div className="r01-store__checking" role="status">
+          Loading…
         </div>
-        <div className="r01-service__body">
-          <Header id="service-consultation-header" level={2} className="r01-service__name" />
-          <hr className="r01-service__rule" />
-          <Text id="service-consultation-duration" className="r01-service__meta" />
-          <Text id="service-consultation-price" className="r01-service__meta" />
-          <div>
-            <Link to="/#contact" className="r01-button r01-button--ink r01-service__book">
-              Book Now
-            </Link>
-          </div>
-        </div>
-      </article>
-    </section>
-  );
+      </section>
+    );
+  }
+  const consultation = consultationOffering(offerings);
+  return <Navigate to={consultation ? `/book?offering=${encodeURIComponent(consultation.id)}` : "/book"} replace />;
 }

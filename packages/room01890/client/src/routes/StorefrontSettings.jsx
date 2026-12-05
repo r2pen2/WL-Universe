@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { WLOffering, WLStorefrontSettings } from "../libraries/Web-Legos/api/models.ts";
 import { closedDates, HOURS_FIELDS, parseHours, policyText, WEEKDAY_NAMES } from "../libraries/Web-Legos/api/storefront.js";
 import { AddModelButton, ModelEditButton, ModelEditModal } from "../libraries/Web-Legos/components/Modals.jsx";
+import { AuthenticationManager } from "../libraries/Web-Legos/api/auth.ts";
+import { cancelBooking, fetchBookings } from "../libraries/Web-Legos/api/services.ts";
+import { lengthLabel, timeLabel } from "./Book.jsx";
 import { useEditPermissions } from "../api/permissions.jsx";
 import { Header, Text } from "../components/Wl.jsx";
 import { useOfferings, useStorefrontSettings } from "../components/storefront/storefront.js";
@@ -12,7 +15,8 @@ import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-
  * /admin/storefront (WL-40): Heidi's settings for the whole storefront. Opening hours, closed dates,
  * the cancellation policy and default capacities are one WLStorefrontSettings record; offerings are
  * WLOffering records. Both are edited with web-legos' ModelEditModal. Admins only (the "events"
- * permission); everyone else is sent to the home page.
+ * permission); everyone else is sent to the home page. Upcoming bookings (WL-39) are listed at the
+ * end, from wl-events, with a cancel button each.
  */
 export default function StorefrontSettings() {
   const { events: isAdmin, ready } = useEditPermissions();
@@ -157,6 +161,8 @@ function StorefrontAdmin() {
         </div>
       </div>
 
+      <BookingsAdmin />
+
       <div className="r01-store__section">
         <Header id="storefront-defaults-header" level={2} className="r01-store__heading" />
         {loaded && (
@@ -180,5 +186,88 @@ function StorefrontAdmin() {
         )}
       </div>
     </section>
+  );
+}
+
+/** "Tue, Jan 12" from "YYYY-MM-DDTHH:MM". */
+function dayLabel(start) {
+  const [y, m, d] = start.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+}
+
+const minutesBetween = (start, end) => (Date.parse(`${end}:00Z`) - Date.parse(`${start}:00Z`)) / 60000;
+
+/**
+ * Upcoming bookings (WL-39, R4): offering, time, name, email, message, paid or not, and a cancel
+ * button that frees the time. Refunds stay in Stripe. wl-events checks the admin's sign-in through
+ * wl-auth, so this sends the Firebase ID token.
+ */
+function BookingsAdmin() {
+  const { authenticationManager } = useContext(AuthenticationManager.Context);
+  const [state, setState] = useState({ bookings: [], loaded: false, error: "" });
+  const [cancelling, setCancelling] = useState("");
+
+  const idToken = () => {
+    const user = authenticationManager?.auth?.currentUser;
+    return user ? user.getIdToken() : Promise.reject(new Error("Sign in again."));
+  };
+
+  async function load() {
+    try {
+      setState({ bookings: await fetchBookings(await idToken()), loaded: true, error: "" });
+    } catch (err) {
+      setState({ bookings: [], loaded: true, error: err.message || "Couldn't load bookings." });
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function cancel(booking) {
+    if (!window.confirm(`Cancel ${booking.name}'s booking on ${dayLabel(booking.start)} at ${timeLabel(booking.start)}? The time opens up again. Refunds are done in Stripe.`)) return;
+    setCancelling(booking.id);
+    try {
+      await cancelBooking(booking.id, await idToken());
+      await load();
+    } catch (err) {
+      window.alert(err.message || "Couldn't cancel that booking.");
+    }
+    setCancelling("");
+  }
+
+  return (
+    <div className="r01-store__section">
+      <Header id="storefront-bookings-header" level={2} className="r01-store__heading" />
+      {!state.loaded && <div role="status">Loading…</div>}
+      {state.error && (
+        <div className="r01-tickets__error" role="alert">
+          {state.error}
+        </div>
+      )}
+      {state.loaded && !state.error && !state.bookings.length && <div className="r01-store__empty">No upcoming bookings.</div>}
+      <ul className="r01-store__offerings">
+        {state.bookings.map((b) => (
+          <li key={b.id} className="r01-store__offering">
+            <div className="r01-store__offering-body">
+              <strong className="r01-store__offering-name">
+                {dayLabel(b.start)}, {timeLabel(b.start)}–{timeLabel(b.end)}
+              </strong>
+              <div className="r01-store__offering-meta">
+                {b.offeringName} · {lengthLabel(minutesBetween(b.start, b.end))} ·{" "}
+                {b.status === "held" ? "Waiting for payment" : b.paid ? `Paid ${usd((b.amountTotal || 0) / 100)}` : b.amount > 0 ? "Not paid" : "Free"}
+              </div>
+              <div className="r01-store__offering-description">
+                {b.name} · {b.email}
+                {b.message ? `\n${b.message}` : ""}
+              </div>
+            </div>
+            <button type="button" className="r01-button r01-button--paper r01-evedit" disabled={cancelling === b.id} onClick={() => cancel(b)}>
+              {cancelling === b.id ? "Cancelling…" : "Cancel"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

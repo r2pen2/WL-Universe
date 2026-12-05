@@ -19,6 +19,7 @@ import { SiteHeader } from "./components/SiteHeader.jsx";
 import { SiteFooter } from "./components/SiteFooter.jsx";
 import Home from "./routes/Home.jsx";
 import BookOnline from "./routes/BookOnline.jsx";
+import Book from "./routes/Book.jsx";
 import Events from "./routes/Events.jsx";
 import EventDetail from "./routes/EventDetail.jsx";
 import StorefrontSettings from "./routes/StorefrontSettings.jsx";
@@ -48,7 +49,7 @@ R01MailManager.addHiddenRecipient("joedobbelaar@gmail.com");
 CmsManager.configure({ site: SITE_SLUG });
 configureAuthClient({ site: SITE_SLUG });
 configureFormsClient({ site: SITE_SLUG });
-// Event tickets (WL-28).
+// Event tickets (WL-28) and bookings (WL-39).
 configureEventsClient({ site: SITE_SLUG });
 
 /** Scroll to the top on page changes, or to #anchor when the URL has one (e.g. "Inquiry" → /#contact). */
@@ -109,6 +110,7 @@ export function App(props) {
           <main id="main" className="r01-main">
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/book" element={<Book />} />
               <Route path="/book-online" element={<BookOnline />} />
               <Route path="/events" element={<Events />} />
               <Route path="/events/:id" element={<EventDetail />} />

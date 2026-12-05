@@ -104,6 +104,9 @@ Express microservice (no React client). Suggested port: **3020**.
 }
 ```
 
+Optional (WL-39): `attachments: [{ "filename": "booking.ics", "contentType": "text/calendar", "content": "<base64>" }]`,
+at most 2 and 256 KB in total, `text/calendar` or `application/pdf` only (`lib/attachments.js`).
+
 **Auth:** `Authorization: Bearer <SITE_MAIL_API_KEY>` (shared secret in env; sites get key via their env files).
 
 **Site profiles** in `/opt/services/data/app-env/site-mail.env`:

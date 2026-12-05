@@ -332,6 +332,9 @@ jobs:
           [ -n "$OPS_KEY" ] || OPS_KEY=$(openssl rand -hex 24)
           MAIL_KEY=$(sudo sed -n 's/^SITE_MAIL_API_KEY=//p' /opt/services/data/app-env/site-mail.env 2>/dev/null | head -1 || true)
           [ -n "$MAIL_KEY" ] || echo "::warning::No SITE_MAIL_API_KEY in site-mail.env; ticket confirmation emails are off"
+          # WL-39: the bookings admin routes ask wl-auth (/whoami) who a signed-in admin is.
+          AUTH_KEY=$(sudo sed -n 's/^WL_AUTH_API_KEY=//p' /opt/services/data/app-env/wl-auth.env 2>/dev/null | head -1 | tr -d '\r' || true)
+          [ -n "$AUTH_KEY" ] || echo "::warning::No WL_AUTH_API_KEY in wl-auth.env; the bookings admin list answers 503"
           [ -n "$WL_EVENTS_STRIPE_SECRET_KEY" ] || echo "::warning::WL_EVENTS_STRIPE_SECRET_KEY secret is not set; ticket checkout answers 503"
           [ -n "$WL_EVENTS_STRIPE_WEBHOOK_SECRET" ] || echo "::warning::WL_EVENTS_STRIPE_WEBHOOK_SECRET secret is not set; Stripe webhooks are refused"
           # One line of valid JSON, or nothing: a bad value only turns sales off, it never crashes the service.
@@ -342,12 +345,13 @@ jobs:
           else
             echo "::warning::WL_EVENTS_ACCOUNTS_JSON variable is not set; no site can sell tickets"
           fi
-          { sudo grep -vE '^(WL_EVENTS_API_KEY|WL_EVENTS_STRIPE_SECRET_KEY|WL_EVENTS_STRIPE_WEBHOOK_SECRET|WL_EVENTS_ACCOUNTS_JSON|SITE_MAIL_API_KEY)=' "$ENV" || true
+          { sudo grep -vE '^(WL_EVENTS_API_KEY|WL_EVENTS_STRIPE_SECRET_KEY|WL_EVENTS_STRIPE_WEBHOOK_SECRET|WL_EVENTS_ACCOUNTS_JSON|SITE_MAIL_API_KEY|WL_AUTH_API_KEY)=' "$ENV" || true
             printf 'WL_EVENTS_API_KEY=%s\n' "$OPS_KEY"
             printf 'WL_EVENTS_STRIPE_SECRET_KEY=%s\n' "$WL_EVENTS_STRIPE_SECRET_KEY"
             printf 'WL_EVENTS_STRIPE_WEBHOOK_SECRET=%s\n' "$WL_EVENTS_STRIPE_WEBHOOK_SECRET"
             printf 'WL_EVENTS_ACCOUNTS_JSON=%s\n' "$ACCOUNTS"
             printf 'SITE_MAIL_API_KEY=%s\n' "$MAIL_KEY"
+            printf 'WL_AUTH_API_KEY=%s\n' "$AUTH_KEY"
           } | sudo sh -c "umask 077; cat > '$ENV.new'"
           sudo mv "$ENV.new" "$ENV"
           echo "Stripe, account and mail settings written to $ENV"

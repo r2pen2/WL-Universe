@@ -19,6 +19,10 @@ test("collection names follow wl-cms v2 naming: <name>-<siteKey> [R6.1]", () => 
   assert.equal(c.registrationsCollection(site), "registrations-R01");
   assert.equal(c.countersCollection(site), "eventCounters-R01");
   assert.equal(c.stripeEventsCollection(site), "stripeEvents-R01");
+  assert.equal(c.offeringsCollection(site), "offerings-R01");
+  assert.equal(c.contactsCollection(site), "siteContacts-R01");
+  assert.equal(c.bookingsCollection(site), "bookings-R01");
+  assert.equal(c.roomDaysCollection(site), "roomDays-R01");
 });
 
 test("a QA prefix is applied to every collection [R6.1]", () => {
@@ -32,7 +36,7 @@ test("a QA prefix is applied to every collection [R6.1]", () => {
 });
 
 test("no lib file names a Firestore collection except through lib/collections.js [R6.1]", () => {
-  const helpers = /\.collection\((eventsCollection|settingsCollection|registrationsCollection|countersCollection|stripeEventsCollection)\(site\)\)/;
+  const helpers = /\.collection\((eventsCollection|settingsCollection|registrationsCollection|countersCollection|stripeEventsCollection|offeringsCollection|contactsCollection|bookingsCollection|roomDaysCollection)\(site\)\)/;
   for (const file of fs.readdirSync(libDir)) {
     const src = fs.readFileSync(path.join(libDir, file), "utf8");
     for (const line of src.split("\n").filter((l) => l.includes(".collection("))) {
@@ -44,7 +48,7 @@ test("no lib file names a Firestore collection except through lib/collections.js
 test("wl-cms /site-models refuses wl-events' private collections, so the public CMS key can't read buyers [R5.3, R4.1]", () => {
   const { isPrivateCollection } = require("../../wl-cms/routes/models.js");
   const c = require("../lib/collections.js");
-  for (const fn of [c.registrationsCollection, c.countersCollection, c.stripeEventsCollection]) {
+  for (const fn of [c.registrationsCollection, c.countersCollection, c.stripeEventsCollection, c.bookingsCollection, c.roomDaysCollection]) {
     const full = fn(site);
     const logical = full.replace(/-R01$/, "");
     assert.equal(isPrivateCollection(full), true, full);
@@ -53,4 +57,5 @@ test("wl-cms /site-models refuses wl-events' private collections, so the public 
   }
   assert.equal(isPrivateCollection("events"), false, "events stay editable in the CMS");
   assert.equal(isPrivateCollection("storefrontSettings"), false, "storefront settings stay editable in the CMS (WL-40)");
+  assert.equal(isPrivateCollection("offerings"), false, "offerings stay editable in the CMS (WL-40)");
 });

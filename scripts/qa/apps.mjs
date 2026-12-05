@@ -145,12 +145,12 @@ export const EXPRESS_APPS = [
   },
   {
     // Event tickets (WL-28). Its own Dockerfile keeps the repo layout so it can load server-legos
-    // cmsCollections/siteHealth and web-legos api/events.js + api/storefront.js; `watch` rebuilds it when those change.
+    // cmsCollections/siteHealth and web-legos api/events.js + api/storefront.js + api/booking.js; `watch` rebuilds it when those change.
     app: "wl-events",
     port: 3025,
     kind: "express",
     dockerfile: "deploy/docker/wl-events.Dockerfile",
-    watch: ["packages/server-legos/cmsCollections.js", "packages/server-legos/siteHealth.js", "packages/web-legos/api/events.js", "packages/web-legos/api/storefront.js"],
+    watch: ["packages/server-legos/cmsCollections.js", "packages/server-legos/siteHealth.js", "packages/web-legos/api/events.js", "packages/web-legos/api/storefront.js", "packages/web-legos/api/booking.js"],
   },
 ];
 

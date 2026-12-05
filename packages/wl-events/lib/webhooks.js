@@ -5,7 +5,8 @@ const { getSite } = require("./sites");
 const { getDbForSite } = require("./firebase");
 const { stripeEventsCollection } = require("./collections");
 const { settleInTransaction } = require("./holds");
-const { sendConfirmationOnce } = require("./confirm");
+const { sendConfirmationOnce, sendBookingConfirmationOnce } = require("./confirm");
+const { settleBookingInTransaction } = require("./bookings");
 const logger = require("./logger");
 
 /** Event types handled, and what each does to the registration. */
@@ -46,7 +47,10 @@ async function handleConnectEvent(event, { env = process.env, fetchImpl, now = D
   const session = event.data?.object || {};
   const md = session.metadata || {};
   const site = getSite(md.site, env);
-  if (!site || !md.registrationId) {
+  // Event tickets carry registrationId; bookings (WL-39) carry kind "booking" and bookingId.
+  const isBooking = md.kind === "booking";
+  const refId = isBooking ? md.bookingId : md.registrationId;
+  if (!site || !refId) {
     // Some other checkout on the owner's account (their own payment links, say): not ours.
     logger.info("stripe_event_not_ours", { type: event.type, id: event.id });
     return { ok: true, ignored: true, type: event.type };
@@ -57,7 +61,7 @@ async function handleConnectEvent(event, { env = process.env, fetchImpl, now = D
   }
   if (event.type === "checkout.session.completed" && session.payment_status !== "paid") {
     // Card-only checkout is paid on completion; a delayed method would follow with async_payment_*.
-    logger.info("checkout_completed_unpaid", { id: event.id, registrationId: md.registrationId });
+    logger.info("checkout_completed_unpaid", { id: event.id, ref: refId });
     return { ok: true, ignored: true, reason: "unpaid", type: event.type };
   }
 
@@ -79,30 +83,39 @@ async function handleConnectEvent(event, { env = process.env, fetchImpl, now = D
   const result = await db.runTransaction(async (tx) => {
     const seen = await tx.get(eventRef);
     if (seen.exists) return { duplicate: true };
-    const settled = await settleInTransaction(tx, db, site, md.registrationId, outcome, fields);
+    const settled = isBooking
+      ? await settleBookingInTransaction(tx, db, site, refId, outcome === "paid" ? "confirmed" : "expired", {
+          ...fields,
+          ...(outcome === "paid" ? { confirmedAt: fields.paidAt } : {}),
+        })
+      : await settleInTransaction(tx, db, site, refId, outcome, fields);
     tx.set(eventRef, {
       type: event.type,
-      registrationId: md.registrationId,
+      ...(isBooking ? { bookingId: refId } : { registrationId: refId }),
       account: event.account,
-      result: settled.found ? `${settled.from}->${settled.to}` : "registration-missing",
+      result: settled.found ? `${settled.from}->${settled.to}` : isBooking ? "booking-missing" : "registration-missing",
       at: new Date(now).toISOString(),
     });
     return { duplicate: false, ...settled };
   });
 
   if (result.duplicate) logger.info("stripe_event_duplicate", { id: event.id, type: event.type });
-  else if (!result.found) logger.warn("registration_missing", { id: event.id, registrationId: md.registrationId });
-  else logger.info("registration_settled", { id: event.id, registrationId: md.registrationId, from: result.from, to: result.to });
+  else if (!result.found) logger.warn(isBooking ? "booking_missing" : "registration_missing", { id: event.id, ref: refId });
+  else logger.info(isBooking ? "booking_settled" : "registration_settled", { id: event.id, ref: refId, from: result.from, to: result.to });
 
   // A retried delivery still finishes an email that failed the first time.
   let confirmation = null;
-  if (outcome === "paid") confirmation = await sendConfirmationOnce(db, site, md.registrationId, { env, fetchImpl, now });
+  if (outcome === "paid") {
+    confirmation = isBooking
+      ? await sendBookingConfirmationOnce(db, site, refId, { env, fetchImpl, now })
+      : await sendConfirmationOnce(db, site, refId, { env, fetchImpl, now });
+  }
 
   return {
     ok: true,
     type: event.type,
     site: site.slug,
-    registrationId: md.registrationId,
+    ...(isBooking ? { bookingId: refId } : { registrationId: refId }),
     duplicate: Boolean(result.duplicate),
     status: result.duplicate ? undefined : result.to,
     confirmation,

@@ -1687,3 +1687,70 @@ a.r01-contact__value {
 .r01-store__offering-description {
   white-space: pre-line;
 }
+
+/* Booking (WL-39): /book */
+.r01-book .r01-book__form {
+  max-width: 560px;
+  margin: 0 auto;
+}
+.r01-book .r01-tickets__row select {
+  width: auto;
+  grid-column: span 2;
+}
+.r01-book__description {
+  font-size: 16px;
+  color: var(--r01-slate);
+  white-space: pre-line;
+}
+.r01-book__times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.r01-book__times legend {
+  font-size: 16px;
+  color: var(--r01-ink);
+  margin-bottom: 8px;
+  padding: 0;
+}
+.r01-book__time {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--r01-mist);
+  background: var(--r01-white);
+  color: var(--r01-navy);
+  cursor: pointer;
+}
+.r01-book__time:hover,
+.r01-book__time:focus-visible {
+  border-color: var(--r01-ink);
+}
+.r01-book__time--picked {
+  background: var(--r01-ink);
+  border-color: var(--r01-ink);
+  color: var(--r01-white);
+}
+.r01-book__message {
+  display: grid;
+  gap: 6px;
+}
+.r01-book__message label {
+  font-size: 16px;
+  color: var(--r01-ink);
+}
+.r01-book__message textarea {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--r01-mist);
+  background: var(--r01-white);
+  color: var(--r01-navy);
+  resize: vertical;
+}
+.r01-book .r01-tickets__done {
+  max-width: 560px;
+}

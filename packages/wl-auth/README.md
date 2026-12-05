@@ -10,6 +10,13 @@ npm start -w @wl-universe/wl-auth
 
 Auth: `Authorization: Bearer <WL_AUTH_API_KEY>` + `X-WL-Site`.
 
+## Who is this admin (`GET /whoami`)
+
+For other WL services (wl-events' bookings admin, WL-39). Send the site admin's Firebase ID token as
+`X-Firebase-Auth: Bearer <token>` (plus the usual API key and `X-WL-Site`). wl-auth verifies it with Firebase
+Admin on the site's project and answers `{ ok, uid, email, permissions }`, the same check `/change-requests`
+makes (SSO admins of the site are `op`). 401 without a token or with a bad one.
+
 ## Content change requests
 
 `POST /change-requests` (a site admin, signed in) files a Plane ticket labelled with the site's slug.
