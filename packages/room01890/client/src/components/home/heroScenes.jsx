@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KINDS, PLACEMENTS, PLIES, placementPieces } from "./heroChess.js";
+import { PLACEMENTS as CHECKERS_PLACEMENTS, PLIES as CHECKERS_PLIES, squareRowCol } from "./heroCheckers.js";
 import logoIcon from "../../assets/images/logo-icon.svg";
 
 /*
@@ -498,19 +499,16 @@ function makeBoard({ cx = 0, cy = 0, h, z }) {
   };
 }
 
-/** Sorts placed pieces back to front and staggers their drops after the board. */
-const placePieces = (list, build, start = 200, gap = 35) =>
-  [...list]
-    .map((spec) => ({ spec, at: build.at(spec) }))
-    .sort((a, b) => a.at[0] + a.at[1] - (b.at[0] + b.at[1]))
-    .map(({ spec }, k) => ({ delay: start + k * gap, parts: build(spec) }));
 
-/* Checkers, mid-game, on the logo table: discs on the dark squares; `true` = crowned (stacked). */
+/*
+ * Checkers on the logo table: Tinsley vs Chinook, London 1992, game 14 (heroCheckers.js, generated
+ * and checked by scripts/hero-checkers.mjs). Black (Tinsley, slate) sits at -x, White (Chinook,
+ * rose) at +x; the board's dark squares are the playing squares. Crowned pieces are stacked.
+ */
 const CHECKERS_BOARD = makeBoard({ h: 1.2, z: MZ });
-// Softer than red / black / white: rose and slate pieces on a warm stone board.
-const CHECKER_FILL = { r: ["#d9645a", "#a8473f"], w: ["#5f6b76", "#424b54"] };
-const checker = ([i, j, side, king]) => {
-  const [x, y] = CHECKERS_BOARD.cell(i, j);
+// Softer than red / black / white: slate (Black) and rose (White) pieces on a warm stone board.
+const CHECKER_FILL = { b: ["#5f6b76", "#424b54"], w: ["#d9645a", "#a8473f"] };
+const checkerAt = (x, y, side, king) => {
   const z = CHECKERS_BOARD.z1;
   const fill = CHECKER_FILL[side];
   const parts = [{ t: "cyl", c: [x, y], r: 0.12, z: [z, z + 0.06], fill }];
@@ -518,19 +516,19 @@ const checker = ([i, j, side, king]) => {
   parts.push({ t: "disc", c: [x, y, z + (king ? 0.12 : 0.06)], r: 0.07, style: { fill: "none", stroke: fill[1], strokeWidth: 2 } });
   return parts;
 };
-checker.at = ([i, j]) => CHECKERS_BOARD.cell(i, j);
-const CHECKERS_POSITION = [
-  [0, 1, "w"], [0, 5, "w"], [1, 2, "w"], [1, 6, "w"], [2, 1, "w"], [2, 3, "w"], [3, 6, "w"], [4, 3, "r", true],
-  [4, 5, "r"], [5, 0, "r"], [5, 4, "r"], [6, 1, "r"], [6, 5, "r"], [7, 2, "r"], [3, 4, "w", true],
-];
+/** World position of checkers square n (row from Black's side -> i; White's left -> j = 7). */
+const checkerCell = (n) => {
+  const [r, c] = squareRowCol(n);
+  return CHECKERS_BOARD.cell(r, 7 - c);
+};
 
 const CHECKERS_GAME = {
   id: "checkers",
   chairsIn: CHAIRS_IN, // chairs scoot in to play
-  label: "Illustration: a checkers game in progress on the room01890 table",
+  label: "Illustration: moves from Tinsley vs Chinook (London 1992) on a checkers board on the room01890 table",
   pieces: [
     CHECKERS_BOARD.piece("#f1ebe2", "#b5aa9b", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
-    ...placePieces(CHECKERS_POSITION, checker),
+    { delay: 0, still: true, parts: [{ t: "checkers" }] }, // the pieces drop and then play (CheckersGame)
   ],
 };
 
@@ -773,6 +771,8 @@ function Part({ part }) {
     }
     case "chess":
       return <ChessGame />;
+    case "checkers":
+      return <CheckersGame />;
     case "dust": {
       // Dust in the projector beam: a few soft dots drifting and fading, clipped to the beam.
       return (
@@ -991,6 +991,85 @@ function ChessGame() {
         style={dropped ? undefined : { animationDelay: `${200 + order[n] * 35}ms` }}
       >
         <Parts parts={chessPieceAt(man.at[0], man.at[1], man.kind, man.side)} />
+      </g>
+    ));
+}
+
+/**
+ * The checkers pieces: they drop in, then play a random window of CHECKERS_WINDOW real moves
+ * (never past the end of the game), at the chess pace. A multi-jump glides square by square;
+ * jumped pieces fade as they're jumped; a crowned piece gets its second disc. Depth-sorted.
+ */
+const CHECKERS_WINDOW = 3;
+function CheckersGame() {
+  const [first] = useState(() => Math.floor(Math.random() * (CHECKERS_PLIES.length - CHECKERS_WINDOW + 1)));
+  const start = useMemo(
+    () =>
+      [...CHECKERS_PLACEMENTS[first]]
+        .map((ch, k) => ({ n: k + 1, ch }))
+        .filter(({ ch }) => ch !== ".")
+        .map(({ n, ch }) => ({ n, side: ch.toLowerCase(), king: ch !== ch.toLowerCase() })),
+    [first],
+  );
+  const [men, setMen] = useState(() => start.map(({ n, side, king }) => ({ at: checkerCell(n), side, king, gone: false })));
+  const [dropped, setDropped] = useState(false);
+  const order = useMemo(() => {
+    const depth = start.map(({ n }, m) => [m, ...checkerCell(n)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
+    return Object.fromEntries(depth.map(([m], rank) => [m, rank]));
+  }, [start]);
+  useEffect(() => {
+    const timers = [];
+    let frame;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    later(() => setDropped(true), 200 + start.length * 35 + 630);
+    const on = Object.fromEntries(start.map(({ n }, m) => [n, m])); // square -> piece index
+    const play = (t) => {
+      if (t >= CHECKERS_WINDOW) return;
+      const [, path, captured, crown] = CHECKERS_PLIES[first + t];
+      const m = on[path[0]];
+      delete on[path[0]];
+      on[path[path.length - 1]] = m;
+      const legs = path.length - 1;
+      const legMs = CHESS_MOVE_MS / Math.max(1, legs * 0.75);
+      const glide = (leg) => {
+        const a = checkerCell(path[leg]);
+        const b = checkerCell(path[leg + 1]);
+        const t0 = performance.now();
+        const tick = (now) => {
+          const k = ease(Math.min(1, (now - t0) / legMs));
+          const at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+          const done = k === 1;
+          const taken = done && captured[leg] !== undefined ? on[captured[leg]] : undefined;
+          setMen((list) =>
+            list.map((man, x) => {
+              if (x === m) return { ...man, at, king: man.king || (done && crown && leg === legs - 1) };
+              return x === taken ? { ...man, gone: true } : man;
+            }),
+          );
+          if (!done) frame = requestAnimationFrame(tick);
+          else if (leg + 1 < legs) glide(leg + 1);
+          else later(() => play(t + 1), Math.max(200, CHESS_TURN_MS - legMs * legs));
+        };
+        frame = requestAnimationFrame(tick);
+      };
+      glide(0);
+    };
+    later(() => play(0), CHESS_FIRST_MS);
+    return () => {
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(frame);
+    };
+  }, [first, start]);
+  return men
+    .map((man, m) => ({ man, m }))
+    .sort((p, q) => p.man.at[0] + p.man.at[1] - (q.man.at[0] + q.man.at[1]))
+    .map(({ man, m }) => (
+      <g
+        key={m}
+        className={`${dropped ? "" : "r01-drop "}${man.gone ? "r01-taken" : ""}`.trim() || undefined}
+        style={dropped ? undefined : { animationDelay: `${200 + order[m] * 35}ms` }}
+      >
+        <Parts parts={checkerAt(man.at[0], man.at[1], man.side, man.king)} />
       </g>
     ));
 }
