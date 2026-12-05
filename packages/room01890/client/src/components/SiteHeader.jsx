@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Navbar } from "@nextui-org/react";
 import { WLNav } from "../libraries/Web-Legos/components/Navigation.jsx";
+import logoIcon from "../assets/images/logo-icon.svg";
 
 const LINKS = [
   { to: "/", label: "Home", end: true },
@@ -37,7 +38,13 @@ export function SiteHeader() {
     <div ref={headerRef} className="r01-header-wrap">
       <WLNav height="71px" variant="sticky" className="r01-header" disableShadow>
         <WLNav.Left>
-          <span className="r01-header__spacer" />
+          {/* Heidi's logo icon (chair, desk, diamond, tile, person) + the wordmark, linking home. */}
+          <Link to="/" className="r01-header__brand" aria-label="room01890 home">
+            <img src={logoIcon} alt="" className="r01-header__icon" width="62" height="32" />
+            <span className="r01-header__wordmark">
+              room<span className="r01-header__zip">01890</span>
+            </span>
+          </Link>
         </WLNav.Left>
 
         <nav aria-label="Site" className="r01-header__links d-none d-lg-flex">

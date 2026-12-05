@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 234" role="img" aria-label="room01890">
+  <!-- Hand-made recreation of the icon in Heidi's logo (source-assets/logo/original.png):
+       a black chair, a red desk, a red diamond, a mahjong tile with a red 百, and a person. -->
+  <!-- Chair -->
+  <path d="M4 58 Q2 52 8 51 L13 51 Q18 52 19 58 L36 146 L22 148 Z" fill="#1d1e18" />
+  <rect x="16" y="144" width="84" height="16" rx="4" fill="#1d1e18" />
+  <path d="M18 158 L28 158 L22 230 L12 230 Z" fill="#1d1e18" />
+  <path d="M86 158 L96 158 L98 230 L88 230 Z" fill="#1d1e18" />
+  <rect x="20" y="189" width="72" height="7" rx="2" fill="#1d1e18" />
+  <!-- Desk -->
+  <rect x="92" y="97" width="366" height="25" rx="2" fill="#bb3019" />
+  <rect x="118" y="122" width="314" height="82" fill="#a5210a" />
+  <rect x="118" y="122" width="28" height="110" fill="#bb3019" />
+  <rect x="404" y="122" width="28" height="110" fill="#bb3019" />
+  <path d="M146 140 H404 M146 186 H404" stroke="#8f1c08" stroke-width="3" />
+  <!-- Diamond -->
+  <path d="M204 4 L242 42 L204 80 L166 42 Z" fill="#b8280e" />
+  <!-- Mahjong tile: white face, red-brown side, red 百 -->
+  <rect x="274" y="2" width="70" height="92" rx="5" fill="#a63c2c" />
+  <rect x="262" y="2" width="70" height="92" rx="5" fill="#ffffff" stroke="#1d1e18" stroke-width="3" />
+  <g fill="none" stroke="#c0392b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M278 26 H316" />
+    <path d="M298 26 L293 36" />
+    <rect x="283" y="36" width="28" height="38" />
+    <path d="M283 55 H311" />
+  </g>
+  <!-- Person -->
+  <circle cx="393" cy="24" r="21" fill="#2f2f2f" />
+  <path d="M356 90 Q356 52 393 50 Q430 52 430 90 Z" fill="#2f2f2f" />
+</svg>

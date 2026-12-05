@@ -69,7 +69,7 @@ export function SiteFooter() {
         <div className="r01-footer__login">
           <FooterAuthButton
             link
-            color="#41425F"
+            color="#141414"
             authManager={authenticationManager}
             currentSignIn={currentSignIn}
             setCurrentSignIn={setCurrentSignIn}
