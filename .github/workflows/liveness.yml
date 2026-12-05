@@ -94,7 +94,7 @@ jobs:
           - name: site-mail
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # For workflow_run, check out the commit that was deployed
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
