@@ -2,7 +2,7 @@
 # Build context: monorepo root. The catalog renders web-legos and every site's client source, so it
 # needs the workspace dependencies (root npm ci) plus its own (tools/storybook).
 
-FROM node:22-bookworm AS build
+FROM node:26-bookworm AS build
 WORKDIR /app
 COPY . .
 # The root lockfile isn't kept in sync with every workspace (sites build from their own client

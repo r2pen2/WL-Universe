@@ -1,7 +1,7 @@
 # Static docs site for https://wl-universe.joed.dev
 # Build context: monorepo root
 
-FROM node:20-bookworm AS build
+FROM node:26-bookworm AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
