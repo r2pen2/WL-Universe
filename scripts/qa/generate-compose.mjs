@@ -117,6 +117,9 @@ export function generateCompose({ pr, app, owner, tag }) {
       `      CMS_COLLECTION_PREFIX: ${yamlQuote(cmsCollectionPrefix(pr))}`,
       `      WL_EVENTS_REQUIRE_TEST_MODE: ${yamlQuote("true")}`,
       `      WL_EVENTS_PUBLIC_URL: ${yamlQuote(`https://${host}`)}`,
+      // The bookings admin routes (WL-39) ask the preview's wl-auth who an admin is.
+      `      WL_AUTH_URL: ${yamlQuote(`https://${qaHostname(pr, "wl-auth")}`)}`,
+      `      WL_AUTH_API_KEY: ${yamlQuote("qa-not-for-production")}`,
     );
   }
   if (entry.kind === "spa-static") {

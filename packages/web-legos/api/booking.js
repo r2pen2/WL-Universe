@@ -75,10 +75,11 @@ export function bookingPrice(offering, minutes) {
   return Math.round(price * 100);
 }
 
-/** An instant from a wall-clock value in the venue's zone, or NaN. */
-function instant(value, timeZone) {
+/** An instant (ms) from a wall-clock value in the venue's zone, or NaN. */
+export function instantOf(value, timeZone = EVENT_TIME_ZONE) {
   return parseEventTimeInZone(value, timeZone)?.getTime() ?? NaN;
 }
+const instant = instantOf;
 
 /**
  * Busy time for `offering` as [{ start, end }] in ms (R1.2): every event (it uses the room, and Heidi

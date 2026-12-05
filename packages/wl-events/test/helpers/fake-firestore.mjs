@@ -81,6 +81,8 @@ export function createFakeFirestore() {
       const tx = {
         async get(ref) {
           if (writes.length) throw new Error("Firestore transactions require all reads before writes");
+          // A query (e.g. a whole collection): read as of now; only document reads are conflict-checked.
+          if (!ref.path) return ref.get();
           await tick();
           const entry = docs.get(ref.path);
           reads.set(ref.path, entry ? entry.version : 0);

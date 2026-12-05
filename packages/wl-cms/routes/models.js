@@ -6,9 +6,9 @@ const { cmsCollection } = require("../lib/cmsCollections");
 const ALWAYS_SCOPED = new Set(["siteContacts"]);
 
 // Collections owned by other services that hold private data: wl-events' ticket buyers and its
-// counters (WL-28). The CMS key ships to browsers, so /site-models must never read or write them,
+// counters (WL-28), and its bookings and their day locks (WL-39). The CMS key ships to browsers, so /site-models must never read or write them,
 // under any spelling (plain, site-scoped, or with a QA prefix).
-const PRIVATE_COLLECTION = /(^|-)(registrations|eventCounters|stripeEvents)(-|$)/;
+const PRIVATE_COLLECTION = /(^|-)(registrations|eventCounters|stripeEvents|bookings|roomDays)(-|$)/;
 
 /** True for collections /site-models refuses: users, and other services' private data. */
 function isPrivateCollection(name) {

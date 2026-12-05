@@ -17,10 +17,13 @@ const { resolveSiteMiddleware } = require("./lib/context");
 const { keyProblem } = require("./lib/stripe-client");
 const { readEvent, saleStatus, eventCapacity, ticketPriceCents, SALE_MESSAGES } = require("./lib/events");
 const { readSettings, policyText } = require("./lib/settings");
+const bookingRules = require("../web-legos/api/booking.js");
 const { spotsFor, sweepStaleHolds } = require("./lib/holds");
 const { MAX_QUANTITY, createCheckout } = require("./lib/checkout");
 const { constructEvent, handleConnectEvent } = require("./lib/webhooks");
 const { onboardingLink, accountStatus } = require("./lib/connect");
+const bookings = require("./lib/bookings");
+const { createRequireBookingsAdmin } = require("./lib/adminAuth");
 const logger = require("./lib/logger");
 
 const PORT = Number(process.env.PORT) || 3025;
@@ -85,6 +88,8 @@ const limiter = (name, max, windowMs = 15 * 60 * 1000) =>
 const checkoutLimiter = limiter("WL_EVENTS_CHECKOUT_RATE_LIMIT", 20);
 const publicLimiter = limiter("WL_EVENTS_PUBLIC_RATE_LIMIT", 600);
 const opsLimiter = limiter("WL_EVENTS_OPS_RATE_LIMIT", 60);
+const bookingLimiter = limiter("WL_EVENTS_BOOKING_RATE_LIMIT", 20);
+const requireBookingsAdmin = createRequireBookingsAdmin();
 
 /** Availability for the event page (R3.5): { onSale, reason, ticketPrice, capacity, taken, left, maxQuantity }. */
 app.get("/v1/events/:site/:eventId/availability", publicLimiter, resolveSiteMiddleware, async (req, res) => {
@@ -155,6 +160,81 @@ app.post("/v1/checkout", checkoutLimiter, requireStripe, resolveSiteMiddleware, 
   }
 });
 
+// ---------------------------------------------------------------------------------------------
+// Bookings (WL-39): open times and booking are public; the list and cancel are for the site's admins.
+
+/** Sends a thrown booking error as JSON, with the same shape as /v1/checkout's. */
+function bookingError(res, error, what) {
+  const status = error.statusCode || 500;
+  if (status >= 500 && status !== 503) logger.error(what, { error: error.message });
+  return res.status(status).json({
+    ok: false,
+    error: status === 500 ? "Something went wrong. Please try again." : error.message,
+    ...(error.reason ? { reason: error.reason } : {}),
+  });
+}
+
+/**
+ * Open start times (R1.1): ?offering=<id>&date=YYYY-MM-DD[&minutes=<n>, space rental only] →
+ * { ok, slots: ["YYYY-MM-DDTHH:MM"], minutes, price (USD, for that length) }.
+ */
+app.get("/v1/bookings/:site/slots", publicLimiter, resolveSiteMiddleware, async (req, res) => {
+  try {
+    const date = String(req.query.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ ok: false, error: "Pick a date." });
+    const offering = await bookings.readOffering(req.wlDb, req.wlSite, String(req.query.offering || ""));
+    if (!offering) return res.status(404).json({ ok: false, error: "We couldn't find that offering." });
+    if (!bookingRules.isBookable(offering)) return res.status(409).json({ ok: false, reason: "inactive", error: "That isn't offered right now." });
+    const { slots, minutes } = await bookings.openSlots(req.wlDb, req.wlSite, offering, date, { minutes: req.query.minutes });
+    return res.status(200).json({ ok: true, slots, minutes, price: bookingRules.bookingPrice(offering, minutes) / 100 });
+  } catch (error) {
+    return bookingError(res, error, "slots_failed");
+  }
+});
+
+/**
+ * Book (R2): body { site, offeringId, start, minutes?, name, email, message?, returnOrigin? } →
+ * { ok, confirmed: true, bookingId } for a free offering, or { ok, url, bookingId } (Stripe Checkout).
+ */
+app.post("/v1/bookings", bookingLimiter, resolveSiteMiddleware, async (req, res) => {
+  try {
+    const result = await bookings.createBooking({ site: req.wlSite, db: req.wlDb, body: req.body });
+    return res.status(200).json({ ok: true, ...result });
+  } catch (error) {
+    return bookingError(res, error, "booking_failed");
+  }
+});
+
+/** Upcoming bookings for the site's admins (R4.1): { ok, bookings: [...] }. */
+app.get("/v1/bookings/:site", opsLimiter, resolveSiteMiddleware, requireBookingsAdmin, async (req, res) => {
+  try {
+    await bookings.sweepStaleBookings(req.wlDb, req.wlSite);
+    return res.status(200).json({ ok: true, bookings: await bookings.upcomingBookings(req.wlDb, req.wlSite) });
+  } catch (error) {
+    return bookingError(res, error, "bookings_list_failed");
+  }
+});
+
+/** Cancel a booking (R4.2), which frees its time. Refunds stay in Stripe (WL-30). → { ok, status }. */
+app.post("/v1/bookings/:site/:id/cancel", opsLimiter, resolveSiteMiddleware, requireBookingsAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!id || id.includes("/")) return res.status(400).json({ ok: false, error: "Missing booking" });
+    const result = await bookings.settleBooking(req.wlDb, req.wlSite, id, "cancelled", {
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: req.wlAdmin.email || req.wlAdmin.uid || "operator",
+    });
+    if (!result.found) return res.status(404).json({ ok: false, error: "We couldn't find that booking." });
+    if (!result.changed && result.from !== "cancelled") {
+      return res.status(409).json({ ok: false, error: `That booking is ${result.from}, so it can't be cancelled.` });
+    }
+    logger.info("booking_cancelled", { site: req.wlSite.slug, bookingId: id, from: result.from });
+    return res.status(200).json({ ok: true, status: "cancelled" });
+  } catch (error) {
+    return bookingError(res, error, "booking_cancel_failed");
+  }
+});
+
 // Connect onboarding (R5): operator key only.
 function siteParam(req, res, next) {
   const site = getSite(req.params.site);
@@ -211,6 +291,7 @@ async function sweepAll() {
     if (!accounts[slug] || !getSite(slug).serviceAccountPath) continue;
     try {
       await sweepStaleHolds(getDbForSite(slug), getSite(slug));
+      await bookings.sweepStaleBookings(getDbForSite(slug), getSite(slug));
     } catch (error) {
       logger.error("sweep_failed", { site: slug, error: error.message });
     }

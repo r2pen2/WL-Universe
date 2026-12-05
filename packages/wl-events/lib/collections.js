@@ -14,4 +14,23 @@ const countersCollection = (site) => cmsCollection(`eventCounters-${site.siteKey
 /** Stripe event ids already handled (webhook idempotency, R4.2). */
 const stripeEventsCollection = (site) => cmsCollection(`stripeEvents-${site.siteKey}`);
 
-module.exports = { eventsCollection, settingsCollection, registrationsCollection, countersCollection, stripeEventsCollection };
+/** Bookable offerings (WL-40), written by admins through wl-cms: offerings-<siteKey>. */
+const offeringsCollection = (site) => cmsCollection(`offerings-${site.siteKey}`);
+/** The site's contact info (wl-cms siteContacts-<siteKey>): Heidi's email and the room's address. */
+const contactsCollection = (site) => cmsCollection(`siteContacts-${site.siteKey}`);
+/** One document per booking (WL-39): private, never served by wl-cms. */
+const bookingsCollection = (site) => cmsCollection(`bookings-${site.siteKey}`);
+/** One document per day ("YYYY-MM-DD"): { intervals: [{ start, end, bookingId, usesRoom }] }, the booking lock. */
+const roomDaysCollection = (site) => cmsCollection(`roomDays-${site.siteKey}`);
+
+module.exports = {
+  eventsCollection,
+  settingsCollection,
+  registrationsCollection,
+  countersCollection,
+  stripeEventsCollection,
+  offeringsCollection,
+  contactsCollection,
+  bookingsCollection,
+  roomDaysCollection,
+};
