@@ -125,6 +125,21 @@ test("the confirmation goes to the buyer from the site's own sender [R4.3]", asy
   assert.ok(db._get(`registrations-R01/${registrationId}`).confirmationSentAt);
 });
 
+test("the confirmation adds the storefront's cancellation policy only when it's set [WL-40 R3.2, R6.3]", async () => {
+  const withPolicy = await heldWorld();
+  withPolicy.db._put("storefrontSettings-R01/storefront", { cancellationPolicy: "  Full refund up to 48 hours before.  " });
+  mail.sent.length = 0;
+  await post(stripeEvent("checkout.session.completed", session(withPolicy.registrationId)));
+  assert.match(mail.sent[0].body.text, /\nFull refund up to 48 hours before\.\n/);
+  assert.match(mail.sent[0].body.html, /Full refund up to 48 hours before\./);
+
+  const without = await heldWorld();
+  without.db._put("storefrontSettings-R01/storefront", { cancellationPolicy: "   " });
+  mail.sent.length = 0;
+  await post(stripeEvent("checkout.session.completed", session(without.registrationId)));
+  assert.doesNotMatch(mail.sent[0].body.text, /refund/i);
+});
+
 test("if site-mail fails, the webhook answers 500 and Stripe's retry sends the email [R4.3]", async () => {
   const { registrationId, db } = await heldWorld();
   mail.sent.length = 0;

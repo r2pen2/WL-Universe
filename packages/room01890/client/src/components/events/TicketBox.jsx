@@ -3,12 +3,15 @@
  * the event has a ticket price and wl-events says it's on sale: quantity (1 to min(4, spots left)),
  * name, email, the total and spots left. Otherwise it falls back to WL-27's "Register" link (or a
  * "Sold out" / "Sales closed" note). The price shown is only for display: wl-events charges the
- * stored event's price.
+ * stored event's price. The storefront's cancellation policy (WL-40) shows under the button when
+ * it's set, and nothing shows when it isn't.
  */
 import { useEffect, useId, useState } from "react";
 import { eventTicketPrice } from "../../libraries/Web-Legos/api/events.js";
+import { policyText } from "../../libraries/Web-Legos/api/storefront.js";
 import { fetchEventAvailability, startEventCheckout } from "../../libraries/Web-Legos/api/services.ts";
 import { RegisterButton } from "./Events.jsx";
+import { useStorefrontSettings } from "../storefront/storefront.js";
 
 const usd = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -31,6 +34,8 @@ export function useAvailability(event) {
 
 export default function TicketBox({ event }) {
   const availability = useAvailability(event);
+  const { settings } = useStorefrontSettings();
+  const policy = policyText(settings);
   const ids = useId();
   const [quantity, setQuantity] = useState(1);
   const [name, setName] = useState("");
@@ -104,6 +109,7 @@ export default function TicketBox({ event }) {
       <button type="submit" className="r01-button r01-button--ink" disabled={busy}>
         {busy ? "Opening checkout…" : "Get a spot"}
       </button>
+      {policy && <div className="r01-tickets__policy">{policy}</div>}
     </form>
   );
 }

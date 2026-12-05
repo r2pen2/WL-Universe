@@ -15,6 +15,7 @@ Spec: [docs/specs/WL-28-event-checkout](../../docs/specs/WL-28-event-checkout/re
 |---|---|---|
 | `GET /health`, `GET /liveness` | anyone | `/health` says whether Stripe is configured and which sites are connected |
 | `GET /v1/events/:site/:eventId/availability` | public | `{ onSale, reason, message, ticketPrice, capacity, taken, left, maxQuantity }` |
+| `GET /v1/settings/:site` | public | `{ ok, policy }`: the storefront's cancellation policy (WL-40), `""` when none |
 | `POST /v1/checkout` | public, 20/IP/15 min | body `{ site, eventId, quantity, name, email, returnOrigin? }` → `{ url }`; 400, 404, 409 (not on sale / sold out), 429, 503 (`stripe-not-configured`, or `stripe-error` when Stripe refuses; never 502, which Cloudflare would replace) |
 | `POST /v1/webhooks/stripe` | Stripe | the **Connected accounts** webhook, raw body, signature checked |
 | `POST /v1/connect/:site/onboarding-link` | operator key | Stripe-hosted onboarding link; body `{ "createAccount": true }` creates the account first if the site has none |
@@ -30,6 +31,7 @@ uses its own copies.
 
 | Collection | Document |
 |---|---|
+| `storefrontSettings-<siteKey>/storefront` | the WLStorefrontSettings record (WL-40), read only: the policy goes in the confirmation email when it's set |
 | `events-<siteKey>` | the WLEvent, read only (`ticketPrice` in USD, `capacity`, `startsAt`, `status`) |
 | `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired`, `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `confirmationSentAt` |
 | `eventCounters-<siteKey>/<eventId>` | `{ held, paid }`: a hold is a transaction on this one document |

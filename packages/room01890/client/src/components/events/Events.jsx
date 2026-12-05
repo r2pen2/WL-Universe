@@ -18,6 +18,7 @@ import {
 import { ModelEditModal } from "../../libraries/Web-Legos/components/Modals.jsx";
 import { useEditPermissions } from "../../api/permissions.jsx";
 import { Header, Text } from "../Wl.jsx";
+import { useStorefrontSettings } from "../storefront/storefront.js";
 
 /** Loads the site's events once. Drafts are included only for admins. */
 export function useEvents() {
@@ -47,15 +48,22 @@ export function useEvents() {
   return { all, upcoming, past, loaded, isAdmin };
 }
 
-/** One ModelEditModal per page, plus openers for "New event" and "Edit". */
+/**
+ * One ModelEditModal per page, plus openers for "New event" and "Edit". A new event starts with the
+ * storefront's default lesson capacity (WL-40, R5.1).
+ */
 export function useEventEditor() {
   const [open, setOpen] = useState(false);
   const [model, setModel] = useState(() => new WLEvent());
+  const { settings } = useStorefrontSettings();
+  const defaultCapacity = settings.defaultLessonCapacity ?? null;
 
   const openNew = useCallback(() => {
-    setModel(new WLEvent());
+    const event = new WLEvent();
+    event.numbers.capacity = defaultCapacity;
+    setModel(event);
     setOpen(true);
-  }, []);
+  }, [defaultCapacity]);
   const openEdit = useCallback((event) => {
     setModel(new WLEvent().fromFirestore(event));
     setOpen(true);
@@ -102,6 +110,17 @@ export function NewEventButton({ onNew }) {
     <button type="button" className="r01-button r01-button--ink r01-evnew" onClick={onNew}>
       New event
     </button>
+  );
+}
+
+/** Admin-only link to /admin/storefront (WL-40), next to "New event". */
+export function StorefrontSettingsLink() {
+  const { events: isAdmin } = useEditPermissions();
+  if (!isAdmin) return null;
+  return (
+    <Link to="/admin/storefront" className="r01-button r01-button--paper r01-evnew">
+      Storefront settings
+    </Link>
   );
 }
 

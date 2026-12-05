@@ -15,6 +15,7 @@ test("collection names follow wl-cms v2 naming: <name>-<siteKey> [R6.1]", () => 
   delete process.env.CMS_COLLECTION_PREFIX;
   const c = require("../lib/collections.js");
   assert.equal(c.eventsCollection(site), "events-R01");
+  assert.equal(c.settingsCollection(site), "storefrontSettings-R01");
   assert.equal(c.registrationsCollection(site), "registrations-R01");
   assert.equal(c.countersCollection(site), "eventCounters-R01");
   assert.equal(c.stripeEventsCollection(site), "stripeEvents-R01");
@@ -31,7 +32,7 @@ test("a QA prefix is applied to every collection [R6.1]", () => {
 });
 
 test("no lib file names a Firestore collection except through lib/collections.js [R6.1]", () => {
-  const helpers = /\.collection\((eventsCollection|registrationsCollection|countersCollection|stripeEventsCollection)\(site\)\)/;
+  const helpers = /\.collection\((eventsCollection|settingsCollection|registrationsCollection|countersCollection|stripeEventsCollection)\(site\)\)/;
   for (const file of fs.readdirSync(libDir)) {
     const src = fs.readFileSync(path.join(libDir, file), "utf8");
     for (const line of src.split("\n").filter((l) => l.includes(".collection("))) {
@@ -51,4 +52,5 @@ test("wl-cms /site-models refuses wl-events' private collections, so the public 
     assert.equal(isPrivateCollection(`qa-pr-140-${full}`), true);
   }
   assert.equal(isPrivateCollection("events"), false, "events stay editable in the CMS");
+  assert.equal(isPrivateCollection("storefrontSettings"), false, "storefront settings stay editable in the CMS (WL-40)");
 });

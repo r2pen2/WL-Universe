@@ -2,7 +2,7 @@ import { useContext, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { AnalyticsManager } from "../libraries/Web-Legos/api/analytics.ts";
 import { Header, Text } from "../components/Wl.jsx";
-import { EventCard, NewEventButton, useEventEditor, useEvents } from "../components/events/Events.jsx";
+import { EventCard, NewEventButton, StorefrontSettingsLink, useEventEditor, useEvents } from "../components/events/Events.jsx";
 import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
 
 /** /events: every upcoming event (soonest first), with past events folded away below. */
@@ -30,6 +30,7 @@ export default function Events() {
 
       <div className="r01-evpage__new">
         <NewEventButton onNew={openNew} />
+        <StorefrontSettingsLink />
       </div>
 
       {loaded && !upcoming.length && <Text id="events-empty-text" className="r01-evempty" />}

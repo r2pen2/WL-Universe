@@ -7,9 +7,11 @@
  *   wl-cms     /site-models writes the test event (into qa-pr-<n>-events-R01 on a preview) and
  *              must refuse wl-events' private collections
  *   wl-events  /health, availability, checkout and the Stripe webhook, checked against the
- *              configuration /health reports (with or without a Stripe key / connected account)
+ *              configuration /health reports (with or without a Stripe key / connected account),
+ *              and the storefront settings wl-cms stored (WL-40, GET /v1/settings/:site)
  *
- * The test event carries the run id and is deleted in after(), pass or fail.
+ * The test event carries the run id and is deleted in after(), pass or fail. The test storefront
+ * settings (WL-40) carry it too; whatever record the preview had before is put back afterwards.
  */
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -44,6 +46,12 @@ const checkout = (fields) =>
   http("POST", `${ctx.eventsUrl}/v1/checkout`, {
     body: { site: SITE, eventId: ctx.eventId, quantity: 1, name: `Integration ${t.runId}`, email: "integration@example.com", returnOrigin: ctx.siteUrl, ...fields },
   });
+
+/** A stored record as wl-cms takes it back (its id goes in documentId, not the data). */
+function withoutId(record) {
+  const { id: _id, ...rest } = record || {};
+  return rest;
+}
 
 /** "YYYY-MM-DDT19:00" in America/New_York, `days` from now: how the event editor stores startsAt. */
 function wallClock(days) {
@@ -210,5 +218,48 @@ describe("wl-events (room01890) on the deployed services", { skip, timeout: 5 * 
       const write = await cmsRequest("POST", "/site-models", { collection: "eventCounters", documentId: ctx.eventId, documentData: { held: 0, paid: 99 } });
       assert.equal(write.status, 403, `POST eventCounters: ${write.status}`);
     }
+  });
+
+  test("8. wl-events reads the storefront settings wl-cms stored: the policy, then none (WL-40)", async (tt) => {
+    const read = () => http("GET", `${ctx.eventsUrl}/v1/settings/${SITE}`);
+    const first = await read();
+    assert.equal(first.status, 200, first.text);
+    assert.equal(first.body.ok, true);
+    assert.equal(typeof first.body.policy, "string");
+    assert.deepEqual(Object.keys(first.body).sort(), ["ok", "policy"], "only the policy is public");
+    if (writes) return tt.diagnostic(`policy on prod: ${first.body.policy ? "set" : "none"} (read only)`);
+
+    // Keep whatever record the preview has, and put it back afterwards.
+    const list = await cmsRequest("GET", "/site-models?collection=storefrontSettings");
+    assert.equal(list.status, 200, list.text);
+    const before = (list.body || []).find((r) => r.id === "storefront") || null;
+    defer("restore the storefront settings", async () => {
+      const res = before
+        ? await cmsRequest("POST", "/site-models", { collection: "storefrontSettings", documentId: "storefront", documentData: withoutId(before) })
+        : await cmsRequest("POST", "/site-models", { collection: "storefrontSettings", action: "delete", documentId: "storefront" });
+      if (res.status !== 200) throw new Error(`wl-cms restore answered ${res.status}`);
+    });
+
+    const policy = `Integration test policy ${t.runId}. Full refund up to 48 hours before.`;
+    const save = (cancellationPolicy) =>
+      cmsRequest("POST", "/site-models", {
+        collection: "storefrontSettings",
+        documentId: "storefront",
+        documentData: { ...withoutId(before), cancellationPolicy, defaultLessonCapacity: 8, roomCapacityTables: 8, roomCapacityRows: 15 },
+      });
+    const saved = await save(`  ${policy}\n`);
+    assert.equal(saved.status, 200, `wl-cms save answered ${saved.status}: ${saved.text}`);
+    const withPolicy = await read();
+    assert.equal(withPolicy.status, 200, withPolicy.text);
+    assert.equal(withPolicy.body.policy, policy, "wl-events returns the trimmed policy wl-cms stored");
+
+    const cleared = await save("   ");
+    assert.equal(cleared.status, 200, cleared.text);
+    const none = await read();
+    assert.equal(none.body.policy, "", "an empty policy reads as none");
+
+    const unknown = await http("GET", `${ctx.eventsUrl}/v1/settings/no-such-site`);
+    assert.equal(unknown.status, 400, unknown.text);
+    tt.diagnostic(`storefront settings in ${t.prefix}storefrontSettings-${SITE_KEY}/storefront (${before ? "restored" : "deleted"} at the end)`);
   });
 });
