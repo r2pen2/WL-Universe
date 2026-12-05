@@ -148,24 +148,11 @@ const TABLE_SCENE = {
 
 /* ---------- Meeting: red carpet, rows of chairs facing a projector screen ---------- */
 
-/** What's on the screen: 320 face units wide (along -y) × 180 tall (down). A plain bar chart. */
+/** What's on the screen: 320 face units wide (along -y) × 180 tall (down). Heidi's logo icon, centred. */
 function ScreenSlide() {
-  const bars = [
-    [52, 70, "var(--r01-grey-600)"],
-    [112, 104, "var(--r01-red)"],
-    [172, 84, "var(--r01-black)"],
-    [232, 128, "var(--r01-grey-600)"],
-  ];
-  return (
-    <>
-      <rect x="24" y="18" width="150" height="14" rx="3" style={{ fill: "var(--r01-black)" }} />
-      <rect x="24" y="40" width="96" height="8" rx="3" style={{ fill: "var(--r01-grey-300)" }} />
-      {bars.map(([x, h, fill]) => (
-        <rect key={x} x={x} y={162 - h} width="40" height={h} style={{ fill }} />
-      ))}
-      <path d="M30 162 H296" style={{ stroke: "var(--r01-black)", strokeWidth: 3 }} />
-    </>
-  );
+  const w = 260;
+  const h = (w * 234) / 460;
+  return <image href={logoIcon} x={(320 - w) / 2} y={(180 - h) / 2} width={w} height={h} />;
 }
 
 const SCREEN = { x: -2.4, y: 1.6, z0: 0.95, z1: 2.75 };
