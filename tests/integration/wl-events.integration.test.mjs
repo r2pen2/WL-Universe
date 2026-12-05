@@ -10,6 +10,8 @@
  *              configuration /health reports (with or without a Stripe key / connected account),
  *              and the storefront settings wl-cms stored (WL-40, GET /v1/settings/:site)
  *
+ * Bookings (WL-39) have their own suite at the end: slots, a free booking, 409, cancel, private collections.
+ *
  * The test event carries the run id and is deleted in after(), pass or fail. The test storefront
  * settings (WL-40) carry it too; whatever record the preview had before is put back afterwards.
  */
@@ -261,5 +263,115 @@ describe("wl-events (room01890) on the deployed services", { skip, timeout: 5 * 
     const unknown = await http("GET", `${ctx.eventsUrl}/v1/settings/no-such-site`);
     assert.equal(unknown.status, 400, unknown.text);
     tt.diagnostic(`storefront settings in ${t.prefix}storefrontSettings-${SITE_KEY}/storefront (${before ? "restored" : "deleted"} at the end)`);
+  });
+});
+
+/**
+ * Bookings (WL-39), service-level: wl-cms stores a free test offering, a test event and opening
+ * hours; wl-events' /slots must leave out the event's time; a free booking takes its slot and the
+ * same slot again is 409; cancelling (operator key, on a PR preview only) opens it again; wl-cms
+ * refuses the private bookings and roomDays collections. No browser, no payments. Everything carries
+ * the run id; the offering and event are deleted and the settings restored in after().
+ */
+describe("wl-events bookings (room01890) on the deployed services", { skip, timeout: 5 * 60 * 1000 }, () => {
+  const id = `int-${t.runId}`.replace(/[^A-Za-z0-9_-]/g, "-");
+  const b = { offeringId: `${id}-offering`, eventId: `${id}-booking-event`, day: wallClock(10).slice(0, 10), bookingId: null };
+  // The QA preview's operator key is the public stub in deploy/qa/env/wl-events.env.example, not a secret.
+  const QA_OPERATOR_KEY = "qa-not-for-production";
+  const slots = () => http("GET", `${ctx.eventsUrl}/v1/bookings/${SITE}/slots?offering=${encodeURIComponent(b.offeringId)}&date=${b.day}`);
+  const book = (start) =>
+    http("POST", `${ctx.eventsUrl}/v1/bookings`, {
+      body: { site: SITE, offeringId: b.offeringId, start: `${b.day}T${start}`, name: `Integration ${t.runId}`, email: `${id}@example.com`, message: t.runId },
+    });
+
+  before(async () => {
+    ctx.cms = ctx.cms || (await fetchWlConfig(ctx.siteUrl, "WL_CMS"));
+  });
+
+  after(async () => {
+    const failures = await runDeferred();
+    if (failures.length) console.error(`::warning::${failures.length} cleanup step(s) failed; see above`);
+  });
+
+  test("B1. wl-cms stores opening hours, a free test offering and a test event", { skip: writes }, async () => {
+    const list = await cmsRequest("GET", "/site-models?collection=storefrontSettings");
+    assert.equal(list.status, 200, list.text);
+    const before = (list.body || []).find((r) => r.id === "storefront") || null;
+    defer("restore the storefront settings (bookings)", async () => {
+      const res = before
+        ? await cmsRequest("POST", "/site-models", { collection: "storefrontSettings", documentId: "storefront", documentData: withoutId(before) })
+        : await cmsRequest("POST", "/site-models", { collection: "storefrontSettings", action: "delete", documentId: "storefront" });
+      if (res.status !== 200) throw new Error(`wl-cms restore answered ${res.status}`);
+    });
+    const hours = Object.fromEntries(["hoursSun", "hoursMon", "hoursTue", "hoursWed", "hoursThu", "hoursFri", "hoursSat"].map((k) => [k, "09:00-21:00"]));
+    const saved = await cmsRequest("POST", "/site-models", {
+      collection: "storefrontSettings",
+      documentId: "storefront",
+      documentData: { ...withoutId(before), ...hours, closedDates: "", cancellationPolicy: `Integration test ${t.runId}` },
+    });
+    assert.equal(saved.status, 200, saved.text);
+
+    defer("delete the test offering", async () => {
+      const res = await cmsRequest("POST", "/site-models", { collection: "offerings", action: "delete", documentId: b.offeringId });
+      if (res.status !== 200) throw new Error(`wl-cms delete answered ${res.status}`);
+    });
+    const offering = { name: `Integration ${t.runId}`, price: null, priceUnit: "per booking", defaultMinutes: 60, usesRoom: true, active: true, description: "", order: 999 };
+    const o = await cmsRequest("POST", "/site-models", { collection: "offerings", documentId: b.offeringId, documentData: offering });
+    assert.equal(o.status, 200, o.text);
+
+    defer("delete the test booking event", async () => {
+      const res = await cmsRequest("POST", "/site-models", { collection: "events", action: "delete", documentId: b.eventId });
+      if (res.status !== 200) throw new Error(`wl-cms delete answered ${res.status}`);
+    });
+    const event = { title: `Integration booking block ${t.runId}`, startsAt: `${b.day}T12:00`, endsAt: `${b.day}T14:00`, status: "open", description: "", location: "", price: "", registerUrl: "", order: null };
+    const e = await cmsRequest("POST", "/site-models", { collection: "events", documentId: b.eventId, documentData: event });
+    assert.equal(e.status, 200, e.text);
+  });
+
+  test("B2. /slots leaves out the event's time", { skip: writes }, async () => {
+    const res = await slots();
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.body.minutes, 60);
+    assert.equal(res.body.price, 0);
+    assert.ok(res.body.slots.includes(`${b.day}T10:00`), res.text);
+    for (const blocked of ["11:30", "12:00", "13:30"]) assert.ok(!res.body.slots.includes(`${b.day}T${blocked}`), `${blocked} overlaps the event`);
+  });
+
+  test("B3. a free booking is confirmed, and the same slot again is 409", { skip: writes }, async () => {
+    const first = await book("10:00");
+    assert.equal(first.status, 200, first.text);
+    assert.equal(first.body.confirmed, true);
+    b.bookingId = first.body.bookingId;
+    defer("cancel the test booking", async () => {
+      await http("POST", `${ctx.eventsUrl}/v1/bookings/${SITE}/${encodeURIComponent(b.bookingId)}/cancel`, { headers: { Authorization: `Bearer ${QA_OPERATOR_KEY}` } });
+    });
+    const again = await book("10:00");
+    assert.equal(again.status, 409, again.text);
+    assert.ok(!(await slots()).body.slots.includes(`${b.day}T10:00`), "the booked slot is no longer open");
+  });
+
+  test("B4. the admin routes refuse callers without credentials", async () => {
+    const list = await http("GET", `${ctx.eventsUrl}/v1/bookings/${SITE}`);
+    assert.equal(list.status, 401, list.text);
+    const cancel = await http("POST", `${ctx.eventsUrl}/v1/bookings/${SITE}/nope/cancel`, { headers: { "X-Firebase-Auth": "Bearer not-a-token" } });
+    assert.ok([401, 503].includes(cancel.status), cancel.text);
+  });
+
+  test("B5. cancelling (operator key, PR preview) opens the slot again", { skip: writes || (t.kind !== "pr" ? "operator key only on PR previews" : false) }, async (tt) => {
+    if (!b.bookingId) return tt.skip("no booking from B3");
+    const res = await http("POST", `${ctx.eventsUrl}/v1/bookings/${SITE}/${encodeURIComponent(b.bookingId)}/cancel`, { headers: { Authorization: `Bearer ${QA_OPERATOR_KEY}` } });
+    if (res.status === 401) return tt.skip("the preview's operator key isn't the QA stub; cancel is covered by unit tests");
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.body.status, "cancelled");
+    assert.ok((await slots()).body.slots.includes(`${b.day}T10:00`), "the slot is open again");
+  });
+
+  test("B6. wl-cms /site-models refuses bookings and roomDays (403)", async () => {
+    for (const name of ["bookings", "roomDays", `bookings-${SITE_KEY}`, `roomDays-${SITE_KEY}`]) {
+      const read = await cmsRequest("GET", `/site-models?collection=${encodeURIComponent(name)}`);
+      assert.equal(read.status, 403, `GET ${name}: ${read.status}`);
+    }
+    const write = await cmsRequest("POST", "/site-models", { collection: "roomDays", documentId: b.day, documentData: { intervals: [] } });
+    assert.equal(write.status, 403, write.text);
   });
 });
