@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CHESS_MOVES, START_FEN, fenPieces } from "./heroChess.js";
+import { KINDS, PLACEMENTS, PLIES, placementPieces } from "./heroChess.js";
 import logoIcon from "../../assets/images/logo-icon.svg";
 
 /*
@@ -205,16 +205,18 @@ const ROOM_CHAIR = { legFill: ["var(--r01-grey-600)", "var(--r01-black-mid)", "v
 /*
  * The same nine chairs in both arrangements, index-matched: rows of three facing the screen
  * (backrests toward +x), then a circle of nine facing in. Both lists are ordered by angle around
- * the room's centre, and each chair's circle seat is three places (~120°) further round, so the
- * chairs spiral the same way into the circle (see RoomChairs).
+ * the room's centre and each chair takes the seat two places further round, so they all spiral
+ * the same way (15–77° counter-clockwise). With the back seats filled first (see RoomChairs),
+ * no two chairs come closer than 0.88 units, centre to centre, at any point of the move (checked
+ * by sampling every 20 ms; a chair is 0.72 wide).
  */
 const byAngle = (p, q) => Math.atan2(p.c[1], p.c[0]) - Math.atan2(q.c[1], q.c[0]);
 const ROW_SEATS = [-0.9, 0.5, 1.9].flatMap((x) => [-1.3, 0, 1.3].map((y) => ({ c: [x, y], a: 0 }))).sort(byAngle);
 const RING = Array.from({ length: 9 }, (_, i) => {
-  const a = -Math.PI + (i * 2 * Math.PI) / 9 + 0.2;
+  const a = -Math.PI + (i * 2 * Math.PI) / 9 + 0.1;
   return { c: [2.1 * Math.cos(a), 2.1 * Math.sin(a)], a };
 }).sort(byAngle);
-const CIRCLE_SEATS = [...RING.slice(3), ...RING.slice(0, 3)];
+const CIRCLE_SEATS = [...RING.slice(2), ...RING.slice(0, 2)];
 
 const ROOM = {
   id: "room",
@@ -629,16 +631,18 @@ const chessPieceAt = (x, y, kind, side) => {
   return parts;
 };
 /*
- * The pieces come from heroChess.js (Byrne–Fischer 1956, after 17.Kf1). Board orientation: white
- * sits at +x (rank 1 at row 7), black at -x; from white's chair the h-file is on the right (-y).
+ * The game is Byrne–Fischer 1956 (heroChess.js, generated and checked with chess.js). Board
+ * orientation: white sits at +x (rank 1 at row 7), black at -x; from white's chair the h-file is
+ * on the right (-y).
  */
 const squareCell = (square) => CHESS_BOARD.cell(8 - Number(square[1]), 7 - "abcdefgh".indexOf(square[0]));
-const CHESS_START = fenPieces(START_FEN);
+/** How many real moves each showing plays, from a random point in the game (never past the end). */
+const CHESS_WINDOW = 3;
 
 const CHESS_GAME = {
   id: "chess",
   chairsIn: CHAIRS_IN, // chairs scoot in to play
-  label: "Illustration: Fischer's queen sacrifice from the Game of the Century (1956), played out on a round coffee table",
+  label: "Illustration: moves from Byrne vs Fischer, the Game of the Century (1956), played out on a round coffee table",
   // Across the board from the other chair (+x): black's side is -x, white's +x.
   seats: { guest: { at: [-3, 0], back: "-x" } },
   pieces: [
@@ -648,7 +652,8 @@ const CHESS_GAME = {
 };
 
 /*
- * The moves (heroChess.js): Fischer's 17...Be6!!, 18.Bxb6 and 18...Bxc4+, one move every
+ * Each time the chess step shows, it sets up the board at a random ply and plays the next
+ * CHESS_WINDOW real moves (possibly ending with Fischer's mate, 41...Rc2#), one every
  * CHESS_TURN_MS, each an eased CHESS_MOVE_MS glide; a captured piece fades out.
  */
 const CHESS_FIRST_MS = 1700; // after the men have landed
@@ -845,17 +850,20 @@ function Slide({ inward, by, children }) {
 }
 const INWARD = { "-x": [1, 0], "+x": [-1, 0], "-y": [0, 1], "+y": [0, -1] };
 
-/** Room chairs spiral to new seats: each takes GLIDE_MS, starting GLIDE_STAGGER ms after the last. */
-const GLIDE_MS = 1000;
-const GLIDE_STAGGER = 70;
+/**
+ * Room chairs spiral to new seats: each takes GLIDE_MS, and they set off GLIDE_STAGGER ms apart,
+ * the chair bound for the back-most seat first and the front-most last (~1.9 s in all).
+ */
+const GLIDE_MS = 900;
+const GLIDE_STAGGER = 130;
 const DROP_DONE_MS = 220 + 8 * 50 + 630; // the last chair's first drop (see .r01-drop)
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const TAU = 2 * Math.PI;
 const polar = ([x, y]) => [Math.hypot(x, y), Math.atan2(y, x)];
 
-/** Chair k's pose `elapsed` ms into a spiral from `from` to `to` (world space, about the centre). */
-function spiralPose(from, to, k, elapsed) {
-  const t = ease(Math.min(1, Math.max(0, (elapsed - k * GLIDE_STAGGER) / GLIDE_MS)));
+/** A chair's pose `elapsed` ms into its spiral from `from` to `to`, setting off `order`-th. */
+function spiralPose(from, to, order, elapsed) {
+  const t = ease(Math.min(1, Math.max(0, (elapsed - order * GLIDE_STAGGER) / GLIDE_MS)));
   if (t === 1) return to;
   const [r0, a0] = polar(from.c);
   const [r1, a1] = polar(to.c);
@@ -885,10 +893,15 @@ function RoomChairs({ seats }) {
     if (from === seats) return undefined;
     const start = performance.now();
     const total = (seats.length - 1) * GLIDE_STAGGER + GLIDE_MS;
+    // Back seats (smaller x + y) fill first, so later chairs never cut through seated ones.
+    const turnOf = seats
+      .map((seat, k) => [k, seat.c[0] + seat.c[1]])
+      .sort((p, q) => p[1] - q[1])
+      .reduce((turns, [k], n) => ({ ...turns, [k]: n }), {});
     let frame;
     const tick = (now) => {
       const elapsed = now - start;
-      const next = elapsed >= total ? seats : seats.map((to, k) => spiralPose(from[k], to, k, elapsed));
+      const next = elapsed >= total ? seats : seats.map((to, k) => spiralPose(from[k], to, turnOf[k], elapsed));
       shown.current = next;
       setPoses(next);
       if (elapsed < total) frame = requestAnimationFrame(tick);
@@ -907,39 +920,55 @@ function RoomChairs({ seats }) {
 }
 
 /**
- * The chess men: they drop in (staggered, back to front), then play CHESS_MOVES calmly, each move
+ * The chess men: they drop in (staggered, back to front), then play a window of PLIES calmly, each move
  * a smooth glide (re-projected per frame), captured men fading out. Drawn back to front by where
  * they are now; the drop class comes off after landing so re-ordering can't replay it.
  */
 function ChessGame() {
-  const [men, setMen] = useState(() => CHESS_START.map(({ square, kind, side }) => ({ square, at: squareCell(square), kind, side, gone: false })));
+  // A random window of real moves: start anywhere from the first ply to the last full window.
+  const [first] = useState(() => Math.floor(Math.random() * (PLIES.length - CHESS_WINDOW + 1)));
+  const start = useMemo(() => placementPieces(PLACEMENTS[first]), [first]);
+  const [men, setMen] = useState(() => start.map(({ square, kind, side }) => ({ at: squareCell(square), kind, side, gone: false })));
   const [dropped, setDropped] = useState(false);
   const order = useMemo(() => {
-    const depth = CHESS_START.map(({ square }, n) => [n, ...squareCell(square)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
+    const depth = start.map(({ square }, n) => [n, ...squareCell(square)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
     return Object.fromEntries(depth.map(([n], rank) => [n, rank]));
-  }, []);
+  }, [start]);
   useEffect(() => {
     const timers = [];
     let frame;
     const later = (fn, ms) => timers.push(setTimeout(fn, ms));
-    later(() => setDropped(true), 200 + CHESS_START.length * 35 + 630);
+    later(() => setDropped(true), 200 + start.length * 35 + 630);
     // Which piece stands on each square as the game goes on (index into `men`).
-    const board = Object.fromEntries(CHESS_START.map(({ square }, n) => [square, n]));
+    const board = Object.fromEntries(start.map(({ square }, n) => [square, n]));
     const play = (t) => {
-      if (t >= CHESS_MOVES.length) return;
-      const [, from, to] = CHESS_MOVES[t];
-      const n = board[from];
-      const taken = board[to];
-      delete board[from];
-      board[to] = n;
-      const start = performance.now();
-      const a = squareCell(from);
-      const b = squareCell(to);
+      if (t >= CHESS_WINDOW) return;
+      const [, from, to, captured, rook, promotion] = PLIES[first + t];
+      const taken = captured ? board[captured] : undefined;
+      if (captured) delete board[captured];
+      // Glides this ply makes: the piece, and the rook when castling (curving round the king).
+      const glides = [[board[from], from, to, 0]];
+      if (rook) glides.push([board[rook[0]], rook[0], rook[1], from[1] === "1" ? 0.6 : -0.6]);
+      for (const [n, a, b] of glides) {
+        delete board[a];
+        board[b] = n;
+      }
+      const t0 = performance.now();
       const tick = (now) => {
-        const k = ease(Math.min(1, (now - start) / CHESS_MOVE_MS));
-        const at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+        const k = ease(Math.min(1, (now - t0) / CHESS_MOVE_MS));
+        const pos = Object.fromEntries(
+          glides.map(([n, a, b, bend]) => {
+            const p = squareCell(a);
+            const q = squareCell(b);
+            const lift = bend * 4 * k * (1 - k) * CHESS_BOARD.sq; // out toward the rook's own side
+            return [n, [p[0] + (q[0] - p[0]) * k + lift, p[1] + (q[1] - p[1]) * k]];
+          }),
+        );
         setMen((list) =>
-          list.map((man, m) => (m === n ? { ...man, at } : k === 1 && m === taken ? { ...man, gone: true } : man)),
+          list.map((man, m) => {
+            if (m in pos) return { ...man, at: pos[m], kind: k === 1 && promotion && m === glides[0][0] ? KINDS[promotion] : man.kind };
+            return k === 1 && m === taken ? { ...man, gone: true } : man;
+          }),
         );
         if (k < 1) frame = requestAnimationFrame(tick);
         else later(() => play(t + 1), CHESS_TURN_MS - CHESS_MOVE_MS);
@@ -951,7 +980,7 @@ function ChessGame() {
       timers.forEach(clearTimeout);
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [first, start]);
   return men
     .map((man, n) => ({ man, n }))
     .sort((p, q) => p.man.at[0] + p.man.at[1] - (q.man.at[0] + q.man.at[1]))
