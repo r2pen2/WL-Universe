@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import logoIcon from "../../assets/images/logo-icon.svg";
 
 /*
@@ -158,6 +158,20 @@ function ScreenSlide() {
 
 const SCREEN = { x: -2.4, y: 1.6, z0: 0.95, z1: 2.75 };
 const LENS = [2.8, 0, 1.15];
+const BEAM = [LENS, [SCREEN.x, -SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z0]];
+/** Dust motes in the beam: [t along the beam, where on the screen (y, z)], made into [x, y, z, r, phase ms]. */
+const DUST = [
+  [0.22, 0.4, 2.0],
+  [0.31, -0.6, 2.4],
+  [0.38, 1.1, 1.6],
+  [0.46, 0.0, 2.2],
+  [0.52, -1.0, 2.6],
+  [0.6, 0.7, 1.3],
+  [0.67, -0.3, 1.9],
+  [0.74, 1.3, 2.3],
+  [0.81, 0.3, 1.5],
+  [0.88, -0.8, 2.1],
+].map(([t, y, z], i) => [LENS[0] + (SCREEN.x - LENS[0]) * t, LENS[1] + (y - LENS[1]) * t, LENS[2] + (z - LENS[2]) * t, 1.4 + (i % 3) * 0.5, i * 830]);
 
 /* ---------- The room: one red carpet whose contents change (meeting, then a circle) ---------- */
 
@@ -241,9 +255,10 @@ const MEETING_SET = {
       parts: [
         {
           t: "poly",
-          p: [LENS, [SCREEN.x, -SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z1], [SCREEN.x, SCREEN.y, SCREEN.z0]],
+          p: BEAM,
           style: { fill: "rgba(255, 255, 255, 0.35)" },
         },
+        { t: "dust", clip: BEAM, motes: DUST },
       ],
     },
   ],
@@ -599,8 +614,7 @@ const CHESS_SHAPES = {
   queen: [[0.12, 0, 0.05], [0.075, 0.05, 0.36], [0.1, 0.36, 0.42], [0.04, 0.42, 0.47]],
   king: [[0.12, 0, 0.05], [0.08, 0.05, 0.4], [0.1, 0.4, 0.45]],
 };
-const chessPiece = ([i, j, kind, side]) => {
-  const [x, y] = CHESS_BOARD.cell(i, j);
+const chessPieceAt = (x, y, kind, side) => {
   const k = CHESS_BOARD.sq / 0.3;
   const z = CHESS_BOARD.z1;
   const fill = side === "w" ? CHESS_LIGHT : CHESS_DARK;
@@ -613,7 +627,6 @@ const chessPiece = ([i, j, kind, side]) => {
   }
   return parts;
 };
-chessPiece.at = ([i, j]) => CHESS_BOARD.cell(i, j);
 const CHESS_POSITION = [
   [0, 0, "rook", "b"], [0, 4, "king", "b"], [0, 7, "rook", "b"], [1, 1, "pawn", "b"], [1, 2, "pawn", "b"],
   [2, 5, "knight", "b"], [3, 3, "pawn", "b"], [2, 2, "bishop", "b"],
@@ -629,9 +642,28 @@ const CHESS_GAME = {
   seats: { guest: { at: [-3, 0], back: "-x" } },
   pieces: [
     CHESS_BOARD.piece("var(--r01-white)", "var(--r01-black)", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
-    ...placePieces(CHESS_POSITION, chessPiece),
+    { delay: 0, still: true, parts: [{ t: "chess" }] }, // the men drop and then play (ChessGame)
   ],
 };
+
+/*
+ * A calm game from CHESS_POSITION: one turn every CHESS_TURN_MS, alternating sides. A turn is one
+ * or more moves [piece index, [row, column], captured index?, arc?]; `arc` bends the path (world
+ * units) so a piece can go round another, as the rook does when black castles.
+ */
+const CHESS_MOVES = [
+  [[8, [3, 4]]], // white pawn up
+  [[1, [0, 6]], [2, [0, 5], null, [0.55, 0]]], // black castles: king two across, rook round it
+  [[9, [3, 3], 6]], // white knight takes the pawn
+  [[5, [3, 3], 9]], // black knight takes back
+  [[15, [4, 2]]], // white bishop out
+  [[3, [2, 1]]], // black pawn
+  [[10, [3, 5]]], // white queen
+  [[7, [3, 1]]], // black bishop
+];
+const CHESS_FIRST_MS = 1600; // after the men have landed
+const CHESS_TURN_MS = 1900;
+const CHESS_MOVE_MS = 850;
 
 /** What goes on the coffee table, in order. Add to it like GAMES. */
 export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
@@ -658,7 +690,7 @@ export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
   ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
   ...ROOM_CONTENTS.map((game, i) => ({ scene: ROOM, game, ms: i === 0 ? 5400 : 6400 })),
-  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 5000 })),
+  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 13000 })),
 ];
 
 /* ---------- Renderer ---------- */
@@ -744,6 +776,24 @@ function Part({ part }) {
       const [cx, cy] = iso(...part.c);
       return <ellipse cx={cx + 4} cy={cy} rx="6" ry="7" style={{ fill: "none", stroke: "var(--r01-grey-100)", strokeWidth: 3.5 }} />;
     }
+    case "chess":
+      return <ChessGame />;
+    case "dust": {
+      // Dust in the projector beam: a few soft dots drifting and fading, clipped to the beam.
+      return (
+        <>
+          <clipPath id="r01-beam-clip">
+            <polygon points={points(part.clip)} />
+          </clipPath>
+          <g clipPath="url(#r01-beam-clip)">
+            {part.motes.map(([x, y, z, r, d], i) => {
+              const [cx, cy] = iso(x, y, z);
+              return <circle key={i} className="r01-dust" cx={cx} cy={cy} r={r} style={{ animationDelay: `${-d}ms` }} />;
+            })}
+          </g>
+        </>
+      );
+    }
     case "steam": {
       const [cx, cy] = iso(...part.c);
       return (
@@ -771,7 +821,11 @@ const Parts = ({ parts }) => parts.map((part, i) => <Part key={i} part={part} />
 /** A list of pieces: each drops in (or fades in) after its delay, plus `offset`. */
 const Pieces = ({ pieces, offset = 0 }) =>
   pieces.map((piece, i) => (
-    <g key={i} className={piece.fade ? "r01-scene__fade" : "r01-drop"} style={{ animationDelay: `${piece.delay + offset}ms` }}>
+    <g
+      key={i}
+      className={piece.still ? undefined : piece.fade ? "r01-scene__fade" : "r01-drop"}
+      style={piece.still ? undefined : { animationDelay: `${piece.delay + offset}ms` }}
+    >
       <Parts parts={piece.parts} />
     </g>
   ));
@@ -858,6 +912,75 @@ function RoomChairs({ seats }) {
     .map(({ pose, k }) => (
       <g key={k} className={dropped ? undefined : "r01-drop"} style={dropped ? undefined : { animationDelay: `${220 + k * 50}ms` }}>
         <Parts parts={rotChair(pose.c, pose.a, ROOM_CHAIR)} />
+      </g>
+    ));
+}
+
+/**
+ * The chess men: they drop in (staggered, back to front), then play CHESS_MOVES calmly, each move
+ * a smooth glide (re-projected per frame), captured men fading out. Drawn back to front by where
+ * they are now; the drop class comes off after landing so re-ordering can't replay it.
+ */
+function ChessGame() {
+  const [men, setMen] = useState(() =>
+    CHESS_POSITION.map(([i, j, kind, side]) => ({ at: CHESS_BOARD.cell(i, j), kind, side, gone: false })),
+  );
+  const [dropped, setDropped] = useState(false);
+  const order = useMemo(() => {
+    const depth = CHESS_POSITION.map(([i, j], n) => [n, ...CHESS_BOARD.cell(i, j)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
+    return Object.fromEntries(depth.map(([n], rank) => [n, rank]));
+  }, []);
+  useEffect(() => {
+    const timers = [];
+    let frame;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    later(() => setDropped(true), 200 + CHESS_POSITION.length * 35 + 630);
+    const glide = (n, to, arc, done) => {
+      let from;
+      const start = performance.now();
+      const tick = (now) => {
+        const k = ease(Math.min(1, (now - start) / CHESS_MOVE_MS));
+        setMen((list) => {
+          from = from ?? list[n].at;
+          const mid = [(from[0] + to[0]) / 2 + (arc?.[0] ?? 0), (from[1] + to[1]) / 2 + (arc?.[1] ?? 0)];
+          const b = (p, q, r) => (1 - k) * (1 - k) * p + 2 * (1 - k) * k * q + k * k * r; // quadratic Bézier
+          const at = [b(from[0], mid[0], to[0]), b(from[1], mid[1], to[1])];
+          return list.map((man, m) => (m === n ? { ...man, at } : man));
+        });
+        if (k < 1) frame = requestAnimationFrame(tick);
+        else done();
+      };
+      frame = requestAnimationFrame(tick);
+    };
+    const turn = (t) => {
+      if (t >= CHESS_MOVES.length) return;
+      const moves = CHESS_MOVES[t];
+      const step = (m) => {
+        if (m >= moves.length) return later(() => turn(t + 1), CHESS_TURN_MS - CHESS_MOVE_MS * moves.length);
+        const [n, [i, j], taken, arc] = moves[m];
+        glide(n, CHESS_BOARD.cell(i, j), arc, () => {
+          if (taken != null) setMen((list) => list.map((man, x) => (x === taken ? { ...man, gone: true } : man)));
+          step(m + 1);
+        });
+      };
+      step(0);
+    };
+    later(() => turn(0), CHESS_FIRST_MS);
+    return () => {
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return men
+    .map((man, n) => ({ man, n }))
+    .sort((p, q) => p.man.at[0] + p.man.at[1] - (q.man.at[0] + q.man.at[1]))
+    .map(({ man, n }) => (
+      <g
+        key={n}
+        className={`${dropped ? "" : "r01-drop "}${man.gone ? "r01-taken" : ""}`.trim() || undefined}
+        style={dropped ? undefined : { animationDelay: `${200 + order[n] * 35}ms` }}
+      >
+        <Parts parts={chessPieceAt(man.at[0], man.at[1], man.kind, man.side)} />
       </g>
     ));
 }
