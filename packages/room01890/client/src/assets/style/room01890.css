@@ -29,6 +29,8 @@
   --r01-stone: var(--r01-grey-100); /* image placeholders, "Our Space" band */
   --r01-paper: var(--r01-white); /* page background */
 
+  /* "meet & mingle" in Heidi's logo is hand-lettered; Caveat is the closest web font. */
+  --r01-script: "Caveat", "Segoe Print", "Bradley Hand", cursive;
   --r01-display: "Wix Madefor Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --r01-text: "Wix Madefor Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
 
@@ -366,11 +368,16 @@ body {
 .r01-wordmark__zip {
   color: var(--r01-red);
 }
+.r01-hero .r01-hero__title,
+.r01-hero .r01-hero__title * {
+  font-family: var(--r01-script);
+  font-weight: 600;
+}
 .r01-hero .r01-hero__title {
-  margin-top: 24px;
+  margin-top: 20px;
   color: var(--r01-black);
-  font-size: clamp(22px, 2.2vw, 32px);
-  line-height: 1.2;
+  font-size: clamp(32px, 3.2vw, 46px);
+  line-height: 1.05;
 }
 .r01-hero__text {
   margin-top: 12px;
