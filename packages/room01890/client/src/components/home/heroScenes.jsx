@@ -208,7 +208,7 @@ const MEETING = {
     },
     ...MEETING_CHAIRS.map((at, i) => ({
       delay: 220 + i * 50,
-      parts: chair({ at, back: "+x", h: 0.36, seat: [0.9, 1.04], top: 1.95, seatFill: BLACK, legFill: DEEP }),
+      parts: chair({ at, back: "+x", h: 0.36, seat: [0.9, 1.04], top: 1.95, seatFill: GREY, legFill: ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-600)"] }),
     })),
     { delay: 560, parts: [box(2.75, 3.25, -0.25, 0.25, 0, 1.0, DEEP)] },
     {
@@ -245,9 +245,12 @@ const PLAY_MAT = {
 const matArt = (art) => ({ t: "art", plane: "top", origin: [-MAT.x, MAT.y, MZ], art });
 
 /* Mahjong, mid-game: four walls (two tiles high, some drawn), four hands, a few discards. */
-const TILE_FACE = ["var(--r01-grey-100)", "var(--r01-grey-300)", "var(--r01-white)"];
-const TILE_DOWN = ["var(--r01-black)", "var(--r01-grey-300)", "var(--r01-grey-100)"];
-const MARKS = ["var(--r01-red)", "var(--r01-black)", "var(--r01-grey-600)"];
+/* Real mahjong colours (an exception to the site palette): bone faces, warm brown backs, and
+   green, red and blue suit marks. */
+const MJ = { face: "#f6f0e1", side: "#e7dcc4", shade: "#d3c5a6", back: "#8a5a2e", backMid: "#a06c3b" };
+const TILE_FACE = [MJ.side, MJ.shade, MJ.face];
+const TILE_DOWN = [MJ.back, MJ.shade, MJ.side];
+const MARKS = ["#2e7d32", "#c62828", "#1565c0"];
 const STEP = 0.22;
 const along = (n) => Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * STEP);
 
@@ -273,7 +276,7 @@ function hand(axis, at, n, facing) {
   const parts = [];
   along(n).forEach((c, k) => {
     const shown = facing[0] === "+";
-    const fill = shown ? TILE_FACE : ["var(--r01-grey-100)", "var(--r01-black-mid)", "var(--r01-black)"];
+    const fill = shown ? TILE_FACE : [MJ.side, MJ.backMid, MJ.back];
     const z1 = MZ + 0.28;
     if (axis === "x") {
       parts.push(box(c - 0.1, c + 0.1, at - 0.05, at + 0.05, MZ, z1, shown ? fill : [fill[0], fill[1], fill[2]]));
@@ -312,7 +315,7 @@ const MAHJONG_GAME = {
     {
       delay: 300,
       parts: DISCARDS.flatMap(([x, y], k) => [
-        box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? "var(--r01-white)" : c))),
+        box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? MJ.face : c))),
         { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % 3] } },
       ]),
     },
@@ -379,7 +382,7 @@ function Trick() {
   return (
     <>
       {[0, 1, 2].map((i) => (
-        <Card key={i} card={null} transform={`translate(${40 - i * 1.5} ${52 - i * 1.5})`} />
+        <Card key={i} card={null} transform={`translate(${34 - i * 1.5} ${44 - i * 1.5})`} />
       ))}
       <Card card={["7", "heart"]} transform="translate(124 172) rotate(-12)" />
       <Card card={["9", "spade"]} transform="translate(147 188) rotate(8)" />
@@ -461,7 +464,8 @@ const placePieces = (list, build, start = 200, gap = 35) =>
 
 /* Checkers, mid-game, on the logo table: discs on the dark squares; `true` = crowned (stacked). */
 const CHECKERS_BOARD = makeBoard({ h: 1.2, z: MZ });
-const CHECKER_FILL = { r: ["var(--r01-red-mid)", "var(--r01-red-deep)"], w: ["var(--r01-white)", "var(--r01-grey-300)"] };
+// Softer than red / black / white: rose and slate pieces on a warm stone board.
+const CHECKER_FILL = { r: ["#d9645a", "#a8473f"], w: ["#5f6b76", "#424b54"] };
 const checker = ([i, j, side, king]) => {
   const [x, y] = CHECKERS_BOARD.cell(i, j);
   const z = CHECKERS_BOARD.z1;
@@ -481,7 +485,7 @@ const CHECKERS_GAME = {
   id: "checkers",
   label: "Illustration: a checkers game in progress on the room01890 table",
   pieces: [
-    CHECKERS_BOARD.piece("var(--r01-white)", "var(--r01-black)", BLACK),
+    CHECKERS_BOARD.piece("#f1ebe2", "#b5aa9b", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
     ...placePieces(CHECKERS_POSITION, checker),
   ],
 };
@@ -501,7 +505,7 @@ const cup = ([x, y]) => [
   { t: "disc", c: [x, y, COFFEE_Z], r: 0.34, style: { fill: "var(--r01-white)", stroke: "var(--r01-grey-300)", strokeWidth: 2 } },
   { t: "cyl", c: [x, y], r: 0.2, z: [COFFEE_Z, COFFEE_Z + 0.3], fill: ["var(--r01-white)", "var(--r01-grey-100)"] },
   { t: "handle", c: [x + 0.17, y - 0.17, COFFEE_Z + 0.15] },
-  { t: "disc", c: [x, y, COFFEE_Z + 0.3], r: 0.15, style: { fill: WOOD.dark } },
+  { t: "disc", c: [x, y, COFFEE_Z + 0.3], r: 0.15, style: { fill: "#6b4226" } },
   { t: "steam", c: [x, y, COFFEE_Z + 0.35] },
 ];
 
@@ -559,7 +563,7 @@ const COFFEE_CHAT = {
 /* Chess, mid-game, on the coffee table. Pieces are stacks of cylinders; [i, j, kind, side]. */
 const CHESS_BOARD = makeBoard({ h: 0.95, z: COFFEE_Z });
 const CHESS_LIGHT = ["var(--r01-white)", "var(--r01-grey-300)"];
-const CHESS_DARK = ["var(--r01-black-mid)", "var(--r01-black)"];
+const CHESS_DARK = ["#6a4428", "#4a2e1a"]; // warm dark brown
 /** [radius, z0, z1] layers, sized for 0.3 squares; scaled to the board. */
 const CHESS_SHAPES = {
   pawn: [[0.1, 0, 0.04], [0.055, 0.04, 0.18], [0.075, 0.18, 0.25]],
