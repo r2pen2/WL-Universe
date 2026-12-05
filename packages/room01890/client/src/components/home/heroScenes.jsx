@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CHESS_MOVES, START_FEN, fenPieces } from "./heroChess.js";
 import logoIcon from "../../assets/images/logo-icon.svg";
 
 /*
@@ -627,17 +628,17 @@ const chessPieceAt = (x, y, kind, side) => {
   }
   return parts;
 };
-const CHESS_POSITION = [
-  [0, 0, "rook", "b"], [0, 4, "king", "b"], [0, 7, "rook", "b"], [1, 1, "pawn", "b"], [1, 2, "pawn", "b"],
-  [2, 5, "knight", "b"], [3, 3, "pawn", "b"], [2, 2, "bishop", "b"],
-  [4, 4, "pawn", "w"], [5, 2, "knight", "w"], [4, 6, "queen", "w"], [6, 0, "pawn", "w"], [6, 6, "pawn", "w"],
-  [7, 0, "rook", "w"], [7, 3, "king", "w"], [6, 4, "bishop", "w"],
-];
+/*
+ * The pieces come from heroChess.js (Byrne–Fischer 1956, after 17.Kf1). Board orientation: white
+ * sits at +x (rank 1 at row 7), black at -x; from white's chair the h-file is on the right (-y).
+ */
+const squareCell = (square) => CHESS_BOARD.cell(8 - Number(square[1]), 7 - "abcdefgh".indexOf(square[0]));
+const CHESS_START = fenPieces(START_FEN);
 
 const CHESS_GAME = {
   id: "chess",
   chairsIn: CHAIRS_IN, // chairs scoot in to play
-  label: "Illustration: a chess game in progress on a round wooden coffee table",
+  label: "Illustration: Fischer's queen sacrifice from the Game of the Century (1956), played out on a round coffee table",
   // Across the board from the other chair (+x): black's side is -x, white's +x.
   seats: { guest: { at: [-3, 0], back: "-x" } },
   pieces: [
@@ -647,20 +648,9 @@ const CHESS_GAME = {
 };
 
 /*
- * A calm game from CHESS_POSITION: one turn every CHESS_TURN_MS, alternating sides. A turn is one
- * or more moves [piece index, [row, column], captured index?, arc?]; `arc` bends the path (world
- * units) so a piece can go round another, as the rook does when black castles.
+ * The moves (heroChess.js): Fischer's 17...Be6!! and the windmill, one move per turn every
+ * CHESS_TURN_MS, each an eased CHESS_MOVE_MS glide; a captured piece fades out.
  */
-const CHESS_MOVES = [
-  [[8, [3, 4]]], // white pawn up
-  [[1, [0, 6]], [2, [0, 5], null, [0.55, 0]]], // black castles: king two across, rook round it
-  [[9, [3, 3], 6]], // white knight takes the pawn
-  [[5, [3, 3], 9]], // black knight takes back
-  [[15, [4, 2]]], // white bishop out
-  [[3, [2, 1]]], // black pawn
-  [[10, [3, 5]]], // white queen
-  [[7, [3, 1]]], // black bishop
-];
 const CHESS_FIRST_MS = 1600; // after the men have landed
 const CHESS_TURN_MS = 1900;
 const CHESS_MOVE_MS = 850;
@@ -690,7 +680,7 @@ export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
   ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
   ...ROOM_CONTENTS.map((game, i) => ({ scene: ROOM, game, ms: i === 0 ? 5400 : 6400 })),
-  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 13000 })),
+  ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 28000 })),
 ];
 
 /* ---------- Renderer ---------- */
@@ -922,50 +912,41 @@ function RoomChairs({ seats }) {
  * they are now; the drop class comes off after landing so re-ordering can't replay it.
  */
 function ChessGame() {
-  const [men, setMen] = useState(() =>
-    CHESS_POSITION.map(([i, j, kind, side]) => ({ at: CHESS_BOARD.cell(i, j), kind, side, gone: false })),
-  );
+  const [men, setMen] = useState(() => CHESS_START.map(({ square, kind, side }) => ({ square, at: squareCell(square), kind, side, gone: false })));
   const [dropped, setDropped] = useState(false);
   const order = useMemo(() => {
-    const depth = CHESS_POSITION.map(([i, j], n) => [n, ...CHESS_BOARD.cell(i, j)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
+    const depth = CHESS_START.map(({ square }, n) => [n, ...squareCell(square)]).sort((p, q) => p[1] + p[2] - (q[1] + q[2]));
     return Object.fromEntries(depth.map(([n], rank) => [n, rank]));
   }, []);
   useEffect(() => {
     const timers = [];
     let frame;
     const later = (fn, ms) => timers.push(setTimeout(fn, ms));
-    later(() => setDropped(true), 200 + CHESS_POSITION.length * 35 + 630);
-    const glide = (n, to, arc, done) => {
-      let from;
+    later(() => setDropped(true), 200 + CHESS_START.length * 35 + 630);
+    // Which piece stands on each square as the game goes on (index into `men`).
+    const board = Object.fromEntries(CHESS_START.map(({ square }, n) => [square, n]));
+    const play = (t) => {
+      if (t >= CHESS_MOVES.length) return;
+      const [, from, to] = CHESS_MOVES[t];
+      const n = board[from];
+      const taken = board[to];
+      delete board[from];
+      board[to] = n;
       const start = performance.now();
+      const a = squareCell(from);
+      const b = squareCell(to);
       const tick = (now) => {
         const k = ease(Math.min(1, (now - start) / CHESS_MOVE_MS));
-        setMen((list) => {
-          from = from ?? list[n].at;
-          const mid = [(from[0] + to[0]) / 2 + (arc?.[0] ?? 0), (from[1] + to[1]) / 2 + (arc?.[1] ?? 0)];
-          const b = (p, q, r) => (1 - k) * (1 - k) * p + 2 * (1 - k) * k * q + k * k * r; // quadratic Bézier
-          const at = [b(from[0], mid[0], to[0]), b(from[1], mid[1], to[1])];
-          return list.map((man, m) => (m === n ? { ...man, at } : man));
-        });
+        const at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+        setMen((list) =>
+          list.map((man, m) => (m === n ? { ...man, at } : k === 1 && m === taken ? { ...man, gone: true } : man)),
+        );
         if (k < 1) frame = requestAnimationFrame(tick);
-        else done();
+        else later(() => play(t + 1), CHESS_TURN_MS - CHESS_MOVE_MS);
       };
       frame = requestAnimationFrame(tick);
     };
-    const turn = (t) => {
-      if (t >= CHESS_MOVES.length) return;
-      const moves = CHESS_MOVES[t];
-      const step = (m) => {
-        if (m >= moves.length) return later(() => turn(t + 1), CHESS_TURN_MS - CHESS_MOVE_MS * moves.length);
-        const [n, [i, j], taken, arc] = moves[m];
-        glide(n, CHESS_BOARD.cell(i, j), arc, () => {
-          if (taken != null) setMen((list) => list.map((man, x) => (x === taken ? { ...man, gone: true } : man)));
-          step(m + 1);
-        });
-      };
-      step(0);
-    };
-    later(() => turn(0), CHESS_FIRST_MS);
+    later(() => play(0), CHESS_FIRST_MS);
     return () => {
       timers.forEach(clearTimeout);
       cancelAnimationFrame(frame);
