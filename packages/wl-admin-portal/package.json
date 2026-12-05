@@ -23,7 +23,7 @@
     "express-fileupload": "^1.4.0",
     "firebase-admin": "^11.10.1",
     "fs": "^0.0.1-security",
-    "nodemailer": "^6.9.4",
+    "nodemailer": "^10.1.4",
     "body-parser": "^1.20.2",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
