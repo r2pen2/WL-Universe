@@ -232,3 +232,100 @@ export async function startEventCheckout(input: { eventId: string; quantity: num
   if (!res.ok || !body?.url) throw new Error(body?.error || `HTTP ${res.status}`);
   return body.url as string;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Bookings (WL-39) on wl-events: open times and booking are public; the admin list and cancel
+// send the signed-in admin's Firebase ID token, which wl-events checks through wl-auth.
+
+/** An error from wl-events with its HTTP status and reason (e.g. 409 "taken"). */
+export class BookingError extends Error {
+  status: number;
+  reason: string | null;
+  constructor(message: string, status: number, reason: string | null = null) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
+async function eventsJson(path: string, init?: RequestInit): Promise<any> {
+  const res = await getEventsClient().fetch(path, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.ok === false) throw new BookingError(body?.error || `HTTP ${res.status}`, res.status, body?.reason || null);
+  return body;
+}
+
+export type BookingSlots = {
+  /** Open start times, "YYYY-MM-DDTHH:MM" in America/New_York. */
+  slots: string[];
+  /** The booking's length: the offering's default, or the visitor's pick for space rental. */
+  minutes: number;
+  /** The total in US dollars for that length (0 when free). */
+  price: number;
+};
+
+/** GET /v1/bookings/:site/slots on wl-events. */
+export async function fetchBookingSlots(offeringId: string, date: string, minutes?: number): Promise<BookingSlots> {
+  const client = getEventsClient();
+  const q = new URLSearchParams({ offering: offeringId, date });
+  if (minutes) q.set("minutes", String(minutes));
+  return eventsJson(`/v1/bookings/${encodeURIComponent(client.site)}/slots?${q}`);
+}
+
+/**
+ * POST /v1/bookings on wl-events. Resolves to { confirmed: true } for a free offering, or { url } to
+ * send the visitor to Stripe Checkout. Rejects with a BookingError (409 when the time was taken).
+ */
+export async function createBooking(input: {
+  offeringId: string;
+  start: string;
+  minutes?: number;
+  name: string;
+  email: string;
+  message?: string;
+}): Promise<{ confirmed?: boolean; url?: string; bookingId: string }> {
+  const client = getEventsClient();
+  return eventsJson("/v1/bookings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...input,
+      site: client.site,
+      returnOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+    }),
+  });
+}
+
+export type BookingSummary = {
+  id: string;
+  offeringName: string;
+  start: string;
+  end: string;
+  status: "held" | "confirmed";
+  name: string;
+  email: string;
+  message: string;
+  /** The price in cents when booked (0 when free). */
+  amount: number;
+  /** What Stripe charged, in cents, once paid. */
+  amountTotal: number | null;
+  paid: boolean;
+};
+
+/** GET /v1/bookings/:site (admins): upcoming bookings, soonest first. */
+export async function fetchBookings(idToken: string): Promise<BookingSummary[]> {
+  const client = getEventsClient();
+  const body = await eventsJson(`/v1/bookings/${encodeURIComponent(client.site)}`, {
+    headers: { "X-Firebase-Auth": `Bearer ${idToken}` },
+  });
+  return body.bookings || [];
+}
+
+/** POST /v1/bookings/:site/:id/cancel (admins): frees the booking's time. Refunds stay in Stripe. */
+export async function cancelBooking(bookingId: string, idToken: string): Promise<void> {
+  const client = getEventsClient();
+  await eventsJson(`/v1/bookings/${encodeURIComponent(client.site)}/${encodeURIComponent(bookingId)}/cancel`, {
+    method: "POST",
+    headers: { "X-Firebase-Auth": `Bearer ${idToken}` },
+  });
+}

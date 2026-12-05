@@ -106,7 +106,7 @@ const HeroCopy = memo(function HeroCopy() {
         <Header id="hero-header" level={2} className="r01-hero__title" />
         <Text id="hero-text" className="r01-hero__text" />
         <div className="r01-hero__actions">
-          <Link to="/book-online" className="r01-button r01-button--red r01-hero__button">
+          <Link to="/book" className="r01-button r01-button--red r01-hero__button">
             Book the room
           </Link>
           <Link to="/events" className="r01-hero__link">

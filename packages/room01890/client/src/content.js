@@ -46,6 +46,12 @@ export const TEXT = {
   "storefront-hours-header": "Opening hours & policy",
   "storefront-offerings-header": "Offerings",
   "storefront-defaults-header": "Defaults",
+  "storefront-bookings-header": "Bookings",
+
+  // Booking (WL-39; /book, and /book-online sends visitors there)
+  "book-page-header": "Book",
+  "book-page-text": "Book a consultation or the room. Pick a day and an open time.",
+  "book-done-text": "Booked! Check your email for the details and a calendar invite.",
 
   // Our Space
   "our-space-header": "Our Space",
