@@ -214,8 +214,30 @@ body {
   padding-right: 22px;
   max-width: none;
 }
-.r01-header__spacer {
+.r01-header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.r01-header__icon {
   display: block;
+  width: auto;
+  height: 32px;
+}
+.r01-header__wordmark {
+  font-family: var(--r01-display);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--r01-black);
+}
+.r01-header__zip {
+  color: var(--r01-red);
+}
+.r01-header__brand:focus-visible {
+  outline: 2px solid var(--r01-ink);
+  outline-offset: 4px;
 }
 .r01-header__links {
   gap: 56px;

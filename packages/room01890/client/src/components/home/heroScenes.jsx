@@ -287,9 +287,10 @@ const PLAY_MAT = {
 const matArt = (art) => ({ t: "art", plane: "top", origin: [-MAT.x, MAT.y, MZ], art });
 
 /* Mahjong, mid-game: four walls (two tiles high, some drawn), four hands, a few discards. */
-/* Real mahjong colours (an exception to the site palette): bone faces, warm brown backs, and
+/* Real mahjong colours (an exception to the site palette): bone faces, slate backs (the checkers'
+   slate), and
    purple, black, red and olive suit marks. */
-const MJ = { face: "#f6f0e1", side: "#e7dcc4", shade: "#d3c5a6", back: "#8a5a2e", backMid: "#a06c3b" };
+const MJ = { face: "#f6f0e1", side: "#e7dcc4", shade: "#d3c5a6", back: "#5f6b76", backMid: "#727e89" };
 const TILE_FACE = [MJ.side, MJ.shade, MJ.face];
 const TILE_DOWN = [MJ.back, MJ.shade, MJ.side];
 const MARKS = ["#5b2a86", "#1a1a1a", "#c62828", "#5e6b2e"];
