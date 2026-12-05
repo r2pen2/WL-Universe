@@ -697,25 +697,14 @@ const Pieces = ({ pieces, offset = 0 }) =>
   ));
 
 /**
- * Draws one TIMELINE step. Remount it (new `key`) to replay the scene's drop-in; the mat and the
- * game are keyed on their own, so a new game drops in on the table that's already there.
- * `leaving`: "scene" fades the whole picture out, "game" lifts the current game off.
+ * One scene layer: a table and its surroundings, plus the mat and contents of `step`. Keyed by the
+ * scene id, so it stays mounted while only its contents change; `out` fades the whole layer out
+ * (while the next scene's layer drops in on top), `leaving === "game"` lifts the contents off.
  */
-export function HeroScene({ step, leaving = null }) {
+function SceneLayer({ step, out = false, leaving = null }) {
   const { scene, mat, game, gameDelay = 0 } = step;
   return (
-    <svg
-      className={`r01-scene${leaving === "scene" ? " r01-scene--out" : ""}`}
-      viewBox="-390 -300 780 540"
-      role="img"
-      aria-label={game ? game.label : scene.label}
-    >
-      <defs>
-        <filter id="r01-engrave" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
-          <feDropShadow dx="-1.6" dy="-1.6" stdDeviation="0.4" floodColor="#2e1a45" floodOpacity="0.55" result="lip" />
-          <feDropShadow in="lip" dx="1.6" dy="1.6" stdDeviation="0.3" floodColor="#ffffff" floodOpacity="0.9" />
-        </filter>
-      </defs>
+    <g className={out ? "r01-scene--out" : undefined}>
       <g className="r01-scene__floor">
         <Parts parts={scene.floor} />
       </g>
@@ -730,6 +719,26 @@ export function HeroScene({ step, leaving = null }) {
           )}
         </g>
       ))}
+    </g>
+  );
+}
+
+/**
+ * The hero's one SVG. It is never remounted (same box the whole time, no layout shift); scene
+ * layers come and go inside it. During a change of table, `prev` (the outgoing step) fades out
+ * while `step`'s scene drops in over it.
+ */
+export function HeroScene({ step, prev = null, leaving = null }) {
+  return (
+    <svg className="r01-scene" viewBox="-390 -300 780 540" role="img" aria-label={step.game ? step.game.label : step.scene.label}>
+      <defs>
+        <filter id="r01-engrave" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+          <feDropShadow dx="-1.6" dy="-1.6" stdDeviation="0.4" floodColor="#2e1a45" floodOpacity="0.55" result="lip" />
+          <feDropShadow in="lip" dx="1.6" dy="1.6" stdDeviation="0.3" floodColor="#ffffff" floodOpacity="0.9" />
+        </filter>
+      </defs>
+      {prev && <SceneLayer key={prev.scene.id} step={prev} out />}
+      <SceneLayer key={step.scene.id} step={step} leaving={leaving} />
     </svg>
   );
 }
