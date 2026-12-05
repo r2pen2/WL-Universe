@@ -12,7 +12,7 @@ RUN npm install --no-audit --no-fund --ignore-scripts --package-lock=false --leg
 RUN npm ci --prefix tools/storybook --no-audit --no-fund
 RUN npm run build --prefix tools/storybook
 
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 COPY deploy/docker/storybook-nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/docker/storybook-config.sh /docker-entrypoint.d/40-wl-config.sh
 RUN chmod +x /docker-entrypoint.d/40-wl-config.sh
