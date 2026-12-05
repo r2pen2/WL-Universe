@@ -346,27 +346,110 @@ const DISCARDS = [
   [0.32, -0.12],
 ];
 
+const discardTile = ([x, y], k) => [
+  box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? MJ.face : c))),
+  { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % MARKS.length] } },
+];
+
+/*
+ * A few calm turns (made up, not a recorded game): in turn order each player draws the next tile
+ * from the back wall into their hand, then discards a tile face up into the middle. Hands stay at
+ * their size (one in, one out) and the wall loses the drawn tiles, so the counts stay consistent.
+ * Each turn: [hand end the tile goes to, discard spot]; the wall tiles are taken in MJ_DRAWS order.
+ */
+const MJ_BACK_WALL_MISSING = [[7, 1], [8, 1], [8, 0]];
+const MJ_DRAWS = [[6, 1], [6, 0], [5, 1], [5, 0]];
+const MJ_TURNS = [
+  [[1.6, 0.77], [-0.01, 0.02]], // East (+x)
+  [[0.88, 1.15], [0.21, 0.02]], // South (+y)
+  [[-1.6, -0.77], [0.21, -0.3]], // West (-x)
+  [[-0.88, -1.15], [-0.45, 0.34]], // North (-y)
+];
+const MJ_LANDS_MS = 550; // mahjong is the first game: its pieces wait for the play mat to land
+const MJ_FIRST_MS = MJ_LANDS_MS + 1300;
+const MJ_TURN_MS = 1100;
+
+/** The mahjong layout, drawn back to front, with the turns playing over it and the moving tile on top. */
+function MahjongPlay() {
+  const [drawn, setDrawn] = useState(0); // wall tiles taken so far
+  const [discards, setDiscards] = useState(DISCARDS);
+  const [flying, setFlying] = useState(null); // { at: [x, y, z], up: face-up? }
+  useEffect(() => {
+    const timers = [];
+    let frame;
+    const fly = (a, b, ms, up, done) => {
+      const t0 = performance.now();
+      const tick = (now) => {
+        const k = ease(Math.min(1, (now - t0) / ms));
+        const z = a[2] + (b[2] - a[2]) * k + 0.45 * Math.sin(Math.PI * k);
+        setFlying({ at: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, z], up });
+        if (k < 1) frame = requestAnimationFrame(tick);
+        else done();
+      };
+      frame = requestAnimationFrame(tick);
+    };
+    MJ_TURNS.forEach(([handEnd, spot], t) => {
+      timers.push(
+        setTimeout(() => {
+          const [k, layer] = MJ_DRAWS[t];
+          const from = [along(9)[k], -0.78, MZ + layer * 0.1];
+          setDrawn(t + 1);
+          fly(from, [...handEnd, MZ + 0.1], 450, false, () => {
+            timers.push(
+              setTimeout(
+                () =>
+                  fly([...handEnd, MZ + 0.1], [...spot, MZ], 500, true, () => {
+                    setFlying(null);
+                    setDiscards((list) => [...list, spot]);
+                  }),
+                100,
+              ),
+            );
+          });
+        }, MJ_FIRST_MS + t * MJ_TURN_MS),
+      );
+    });
+    return () => {
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  const missing = [...MJ_BACK_WALL_MISSING, ...MJ_DRAWS.slice(0, drawn)];
+  const group = (delay, parts) => (
+    <g className="r01-drop" style={{ animationDelay: `${MJ_LANDS_MS + delay}ms` }}>
+      <Parts parts={parts} />
+    </g>
+  );
+  const f = flying;
+  return (
+    <>
+      {group(0, hand("x", -1.15, 7, "-y"))}
+      {group(60, hand("y", -1.6, 6, "-x"))}
+      {group(140, wall("x", -0.78, 9, missing))}
+      {group(200, wall("y", -1.3, 5, [[0, 1]]))}
+      {group(300, DISCARDS.flatMap(discardTile))}
+      <Parts parts={discards.slice(DISCARDS.length).flatMap((spot, k) => discardTile(spot, DISCARDS.length + k))} />
+      {group(260, wall("y", 1.3, 5, [[4, 1], [3, 1]]))}
+      {group(340, wall("x", 0.78, 9, [[0, 1]]))}
+      {group(420, hand("y", 1.6, 6, "+x"))}
+      {group(480, hand("x", 1.15, 7, "+y"))}
+      {f && (
+        <Parts
+          parts={[
+            box(f.at[0] - 0.1, f.at[0] + 0.1, f.at[1] - 0.14, f.at[1] + 0.14, f.at[2], f.at[2] + 0.08, f.up ? [MJ.face, MJ.shade, MJ.side] : TILE_DOWN),
+            ...(f.up ? [{ t: "disc", c: [f.at[0], f.at[1], f.at[2] + 0.08], r: 0.055, style: { fill: MARKS[discards.length % MARKS.length] } }] : []),
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
 const MAHJONG_GAME = {
   id: "mahjong",
   chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a mahjong game in progress on a mat on the room01890 table",
-  pieces: [
-    { delay: 0, parts: hand("x", -1.15, 7, "-y") },
-    { delay: 60, parts: hand("y", -1.6, 6, "-x") },
-    { delay: 140, parts: wall("x", -0.78, 9, [[7, 1], [8, 1], [8, 0]]) },
-    { delay: 200, parts: wall("y", -1.3, 5, [[0, 1]]) },
-    {
-      delay: 300,
-      parts: DISCARDS.flatMap(([x, y], k) => [
-        box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? MJ.face : c))),
-        { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % MARKS.length] } },
-      ]),
-    },
-    { delay: 260, parts: wall("y", 1.3, 5, [[4, 1], [3, 1]]) },
-    { delay: 340, parts: wall("x", 0.78, 9, [[0, 1]]) },
-    { delay: 420, parts: hand("y", 1.6, 6, "+x") },
-    { delay: 480, parts: hand("x", 1.15, 7, "+y") },
-  ],
+  pieces: [{ delay: 0, still: true, parts: [{ t: "mahjong" }] }],
 };
 
 /* Cards: red, white and black. Three hands face-down, one face-up, a trick in the middle. */
@@ -417,19 +500,70 @@ const fan = (x, y, rot, cards) =>
 const BACKS = [null, null, null, null, null];
 
 /*
- * The deck sits in the back-left corner and the trick is kept tight around the centre (135, 185),
- * so neither touches a hand; the hands sit right at the mat's edges (each fan reaches ~35 units in
- * from its edge and ~61 to each side).
+ * A trick (made up, legal): North leads the 7 of hearts, East follows with the 9, South (the
+ * face-up hand) plays the King, West the 2; everyone follows suit, so South's King wins and South
+ * gathers the trick. Seats on the mat (face units): N top, E right, S bottom, W left; each card
+ * slides from its hand to its spot in the middle, then the four slide to South and fade.
  */
-function Trick() {
+const SEATS = {
+  N: { hand: [135, 52, 180], spot: [135, 158, 176] },
+  E: { hand: [239, 185, -90], spot: [166, 186, -86] },
+  S: { hand: [135, 320, 0], spot: [137, 214, 4] },
+  W: { hand: [31, 185, 90], spot: [106, 183, 92] },
+};
+const TRICK = [
+  ["N", ["7", "heart"]],
+  ["E", ["9", "heart"]],
+  ["S", ["K", "heart"]],
+  ["W", ["2", "heart"]],
+];
+const SOUTH_HAND = [
+  ["A", "spade"],
+  ["K", "heart"],
+  ["10", "club"],
+  ["J", "diamond"],
+  ["5", "heart"],
+];
+const CARDS_FIRST_MS = 1300;
+const CARDS_TURN_MS = 1000;
+
+/** The card game on the mat: deck, four hands, and one trick played and gathered (2D, face units). */
+function CardsPlay() {
+  const [played, setPlayed] = useState(0); // cards of TRICK on their way or in the middle
+  const [arrived, setArrived] = useState(0);
+  const [gathered, setGathered] = useState(false);
+  useEffect(() => {
+    const timers = TRICK.flatMap((_, k) => [
+      setTimeout(() => setPlayed(k + 1), CARDS_FIRST_MS + k * CARDS_TURN_MS),
+      setTimeout(() => setArrived(k + 1), CARDS_FIRST_MS + k * CARDS_TURN_MS + 40),
+    ]);
+    timers.push(setTimeout(() => setGathered(true), CARDS_FIRST_MS + TRICK.length * CARDS_TURN_MS + 200));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  const left = (seat) => TRICK.slice(0, played).filter(([s]) => s === seat).length;
+  const pose = ([x, y, r]) => ({ transform: `translate(${x}px, ${y}px) rotate(${r}deg)` });
   return (
     <>
       {[0, 1, 2].map((i) => (
         <Card key={i} card={null} transform={`translate(${34 - i * 1.5} ${44 - i * 1.5})`} />
       ))}
-      <Card card={["7", "heart"]} transform="translate(124 172) rotate(-12)" />
-      <Card card={["9", "spade"]} transform="translate(147 188) rotate(8)" />
-      <Card card={["Q", "heart"]} transform="translate(130 202) rotate(20)" />
+      {["N", "E", "W"].map((seat) => {
+        const Fan = fan(...SEATS[seat].hand, BACKS.slice(left(seat)));
+        return <Fan key={seat} />;
+      })}
+      {(() => {
+        const Fan = fan(...SEATS.S.hand, SOUTH_HAND.filter((c) => !(left("S") && c[0] === "K" && c[1] === "heart")));
+        return <Fan />;
+      })()}
+      {TRICK.slice(0, played).map(([seat, card], k) => (
+        <g
+          key={k}
+          className="r01-trick-card"
+          style={{ ...pose(gathered ? [135, 300, 0] : k < arrived ? SEATS[seat].spot : SEATS[seat].hand), opacity: gathered ? 0 : 1 }}
+        >
+          <Card card={card} />
+        </g>
+      ))}
     </>
   );
 }
@@ -438,26 +572,7 @@ const CARD_GAME = {
   id: "cards",
   chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a card game in progress on the room01890 table",
-  pieces: [
-    { delay: 0, parts: [matArt(fan(135, 52, 180, BACKS))] },
-    { delay: 90, parts: [matArt(fan(239, 185, -90, BACKS))] },
-    { delay: 180, parts: [matArt(fan(31, 185, 90, BACKS))] },
-    {
-      delay: 270,
-      parts: [
-        matArt(
-          fan(135, 320, 0, [
-            ["A", "spade"],
-            ["K", "heart"],
-            ["10", "club"],
-            ["J", "diamond"],
-            ["5", "heart"],
-          ]),
-        ),
-      ],
-    },
-    { delay: 400, parts: [matArt(Trick)] },
-  ],
+  pieces: [{ delay: 0, parts: [matArt(CardsPlay)] }],
 };
 
 /*
@@ -681,7 +796,7 @@ export const ROOM_CONTENTS = [MEETING_SET, CIRCLE_SET];
  */
 export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
-  ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
+  ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 6400 : 6000 })),
   ...ROOM_CONTENTS.map((game, i) => ({ scene: ROOM, game, ms: i === 0 ? 5400 : 6400 })),
   ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 6000 })),
 ];
@@ -773,6 +888,8 @@ function Part({ part }) {
       return <ChessGame />;
     case "checkers":
       return <CheckersGame />;
+    case "mahjong":
+      return <MahjongPlay />;
     case "dust": {
       // Dust in the projector beam: a few soft dots drifting and fading, clipped to the beam.
       return (
