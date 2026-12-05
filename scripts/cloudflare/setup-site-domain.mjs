@@ -44,7 +44,7 @@ async function cf(method, path, body, need) {
   if (!res.ok || json.success === false) {
     const msg = (json.errors || []).map((e) => `${e.code}: ${e.message}`).join("; ") || `HTTP ${res.status}`;
     const hint = res.status === 403 || /auth|permission/i.test(msg) ? ` → the token needs: ${need}` : "";
-    throw new Error(`${method} ${path.replace(FORWARD_TO, "<forward-to>")} failed (${msg})${hint}`);
+    throw new Error(`${method} ${FORWARD_TO ? path.split(FORWARD_TO).join("<forward-to>") : path} failed (${msg})${hint}`);
   }
   return json.result;
 }
