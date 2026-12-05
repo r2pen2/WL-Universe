@@ -117,7 +117,12 @@ const TEXT_STYLE = { fontFamily: "var(--r01-display)", fontWeight: 600 };
 function LogoFace() {
   const w = 260;
   const h = (w * 234) / 460;
-  return <image href={logoIcon} x={(300 - w) / 2} y={(400 - h) / 2} width={w} height={h} />;
+  // Turned 90° about the top's centre (150, 200) so the logo runs along the table's long side.
+  return (
+    <g transform="rotate(90 150 200)">
+      <image href={logoIcon} x={(300 - w) / 2} y={(400 - h) / 2} width={w} height={h} />
+    </g>
+  );
 }
 
 const TABLE_SCENE = {
