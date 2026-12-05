@@ -41,7 +41,7 @@ function buildTransport(profile) {
  * Send an email using a resolved site profile.
  * @returns {Promise<{ messageId: string, response: string }>}
  */
-async function sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references }) {
+async function sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references, attachments }) {
   const transporter = buildTransport(profile);
   const mailOptions = {
     from: profile.from,
@@ -57,6 +57,8 @@ async function sendMail(profile, { to, subject, text, html, replyTo, priority, c
     messageId: messageId || undefined,
     inReplyTo: inReplyTo || undefined,
     references: references || undefined,
+    // Already checked by lib/attachments.js: [{ filename, contentType, content: Buffer }].
+    attachments: attachments && attachments.length ? attachments : undefined,
   };
 
   try {

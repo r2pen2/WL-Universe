@@ -8,6 +8,7 @@ const rateLimit = require("express-rate-limit");
 const { requireApiKey } = require("./lib/auth");
 const { getSiteProfile, listConfiguredSites } = require("./lib/profiles");
 const { sendMail } = require("./lib/send");
+const { validateAttachments } = require("./lib/attachments");
 const logger = require("./lib/logger");
 
 // Load optional local .env for development (production uses compose env_file)
@@ -65,6 +66,12 @@ const MESSAGE_IDS = /^<[^\s<>]+@[^\s<>]+>( <[^\s<>]+@[^\s<>]+>)*$/;
 
 app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
   const { site, to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references } = req.body || {};
+  // Optional (WL-39): at most 2 attachments, 256 KB in total, text/calendar or application/pdf.
+  const checked = validateAttachments((req.body || {}).attachments);
+  if (checked.error) {
+    return res.status(400).json({ ok: false, error: checked.error });
+  }
+  const { attachments } = checked;
 
   if (!site || typeof site !== "string") {
     return res.status(400).json({ ok: false, error: "Missing or invalid 'site'" });
@@ -109,7 +116,7 @@ app.post("/v1/send", sendLimiter, requireApiKey, async (req, res) => {
   }
 
   try {
-    const info = await sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references });
+    const info = await sendMail(profile, { to, subject, text, html, replyTo, priority, cc, messageId, inReplyTo, references, attachments });
     appendSendLog({
       site: profile.site,
       to,
