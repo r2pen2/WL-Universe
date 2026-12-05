@@ -7,7 +7,12 @@ A visitor picks 1 to 4 spots on an event page. wl-events holds them, then sends 
 owner's, Joe's platform takes nothing). Stripe's Connect webhook marks the registration paid, and the buyer gets
 a confirmation email from the site's own sender through site-mail.
 
-Spec: [docs/specs/WL-28-event-checkout](../../docs/specs/WL-28-event-checkout/requirements.md).
+Bookings (WL-39): visitors book an offering (WL-40, e.g. a consultation or space rental) at an open time on the
+site's `/book` page. Free offerings are confirmed at once; priced ones go through the same Stripe Checkout and
+webhook. The visitor and Heidi each get an email with a calendar invite (.ics).
+
+Specs: [WL-28](../../docs/specs/WL-28-event-checkout/requirements.md),
+[WL-39](../../docs/specs/WL-39-bookings/requirements.md).
 
 ## Endpoints
 
@@ -17,12 +22,18 @@ Spec: [docs/specs/WL-28-event-checkout](../../docs/specs/WL-28-event-checkout/re
 | `GET /v1/events/:site/:eventId/availability` | public | `{ onSale, reason, message, ticketPrice, capacity, taken, left, maxQuantity }` |
 | `GET /v1/settings/:site` | public | `{ ok, policy }`: the storefront's cancellation policy (WL-40), `""` when none |
 | `POST /v1/checkout` | public, 20/IP/15 min | body `{ site, eventId, quantity, name, email, returnOrigin? }` → `{ url }`; 400, 404, 409 (not on sale / sold out), 429, 503 (`stripe-not-configured`, or `stripe-error` when Stripe refuses; never 502, which Cloudflare would replace) |
+| `GET /v1/bookings/:site/slots?offering=&date=&minutes=` | public | `{ slots: ["YYYY-MM-DDTHH:MM"], minutes, price }`; `minutes` only for offerings priced per hour (space rental) |
+| `POST /v1/bookings` | public, 20/IP/15 min | body `{ site, offeringId, start, minutes?, name, email, message?, returnOrigin? }` → `{ confirmed: true, bookingId }` (free) or `{ url, bookingId }` (Checkout); 400, 404, 409 (time no longer open, `reason`), 429 (2 open bookings per email), 503 |
+| `GET /v1/bookings/:site` | site admin | upcoming bookings, soonest first |
+| `POST /v1/bookings/:site/:id/cancel` | site admin | cancels and frees the time (refunds stay in Stripe) |
 | `POST /v1/webhooks/stripe` | Stripe | the **Connected accounts** webhook, raw body, signature checked |
 | `POST /v1/connect/:site/onboarding-link` | operator key | Stripe-hosted onboarding link; body `{ "createAccount": true }` creates the account first if the site has none |
 | `GET /v1/connect/:site/status` | operator key | `{ connected, chargesEnabled, payoutsEnabled, detailsSubmitted, currentlyDue, ... }` |
 | `GET /v1/connect/:site/return`, `/refresh` | public | plain pages Stripe sends the owner back to |
 
-The operator key is `Authorization: Bearer <WL_EVENTS_API_KEY>`.
+The operator key is `Authorization: Bearer <WL_EVENTS_API_KEY>`. A **site admin** sends
+`X-Firebase-Auth: Bearer <Firebase ID token>`; wl-events asks wl-auth's `GET /whoami` who that is and needs the
+`events` permission (or `op`). The operator key works there too.
 
 ## Data (Firestore, the site's wladminportal project)
 
@@ -36,11 +47,22 @@ uses its own copies.
 | `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired`, `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `confirmationSentAt` |
 | `eventCounters-<siteKey>/<eventId>` | `{ held, paid }`: a hold is a transaction on this one document |
 | `stripeEvents-<siteKey>/<evt id>` | Stripe events already handled (idempotency) |
+| `offerings-<siteKey>`, `siteContacts-<siteKey>` | read only: the WLOffering (price, unit, length, `usesRoom`, `active`); Heidi's address (first "form messages go to", else first email) and the room's address |
+| `bookings-<siteKey>` | one per booking: `offeringId`, `offeringName`, `start`/`end` (New York wall clock), `usesRoom`, `status` `held` → `confirmed` / `expired` / `cancelled`, `name`, `email`, `message`, `amount`, `amountTotal`, `sessionId`, `holdExpiresAt`, `confirmationSentAt`, `ownerNotifiedAt` |
+| `roomDays-<siteKey>/<YYYY-MM-DD>` | `{ intervals: [{ start, end, bookingId, usesRoom, holdExpiresAt }] }`: a booking is a transaction on its day's document (plus a read of the site's events) |
+
+wl-cms refuses `registrations`, `eventCounters`, `stripeEvents`, `bookings` and `roomDays`, so the public CMS key
+can't read them.
 
 Rules: an event is on sale when it's `open`, has a `ticketPrice` of at least $0.50, and hasn't started, reading
 `startsAt` in America/New_York (`isOnSale()` in web-legos `api/events.js`, shared with the site). Spots taken =
 paid + held; holds last 31 minutes (the Checkout Session's lifetime) and are released by the
 `checkout.session.expired` webhook or a sweep every 5 minutes and on each availability read.
+
+Booking rules (web-legos `api/booking.js`, shared with the site): starts on a 30-minute grid inside the opening
+hours (WL-40), at least 2 hours and at most 60 days ahead. Events and every booking block the time (one room,
+one Heidi). Length is the offering's default, or the visitor's pick in half-hour steps when it's priced per hour.
+Price: per booking, or per hour × hours, from the stored offering.
 
 ## Configuration
 
@@ -54,6 +76,7 @@ for wl-events"). See [deploy/compose/wl-events.env.example](../../deploy/compose
 | `WL_EVENTS_ACCOUNTS_JSON` | GitHub variable, e.g. `{"room01890":"acct_123"}` |
 | `SITE_MAIL_API_KEY` | copied from site-mail.env |
 | `WL_EVENTS_API_KEY` | generated on the first deploy |
+| `WL_AUTH_API_KEY` | copied from wl-auth.env (bookings admin routes); `WL_AUTH_URL` defaults to `https://wl-auth.joed.dev` |
 
 Without the Stripe values the service still starts: `/health` reports it, checkout answers 503 and webhooks are
 refused. `WL_EVENTS_REQUIRE_TEST_MODE=true` (set on QA previews) refuses any key that isn't `sk_test_`.
