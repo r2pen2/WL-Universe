@@ -1,6 +1,9 @@
+import logoIcon from "../../assets/images/logo-icon.svg";
+
 /*
  * Hero scenes (WL-43 / WL-45): isometric SVG, all of it constant data drawn by one renderer
- * (<HeroScene>). Original artwork, no image assets. All the motion is CSS keyframes in room01890.css.
+ * (<HeroScene>). Original artwork; the only image is Heidi's logo icon on the logo table's top. All
+ * the motion is CSS keyframes in room01890.css.
  *
  * - A scene is a table and its surroundings: { id, label, floor, pieces }. `floor` parts fade in
  *   (`.r01-scene__floor`); `pieces` = { delay, parts, fade?, top? } in painter's order (back to
@@ -103,39 +106,23 @@ const tableLeg = ([x, y], fill) => [box(x - 0.13, x + 0.13, y - 0.13, y + 0.13, 
 /** The table's top-face artwork: 300 face units wide (along -y) × 400 tall (along +x). */
 const tableArt = (art, filter) => ({ t: "art", plane: "top", origin: [-TABLE.x, TABLE.y, TABLE.topZ], art, filter });
 
-/* ---------- The logo: the tile table with the Winchester face ---------- */
+/* ---------- The logo table: Heidi's logo icon on the table top ---------- */
 
 const TEXT_STYLE = { fontFamily: "var(--r01-display)", fontWeight: 600 };
 
-/** Winchester, MA: a generic town-hall clock tower above the Mystic Lakes as waves. Not the seal. */
-function FaceWinchester() {
-  const wave = (y) => `M45 ${y} q17.5 -12 35 0 t35 0 t35 0 t35 0 t35 0 t35 0`;
-  return (
-    <>
-      <text x="20" y="40" style={{ ...TEXT_STYLE, fontSize: 26, fill: "var(--r01-red)" }}>
-        01890
-      </text>
-      <rect x="78" y="236" width="52" height="64" style={{ fill: "var(--r01-black)" }} />
-      <rect x="170" y="236" width="52" height="64" style={{ fill: "var(--r01-black)" }} />
-      <path d="M72 238 L104 212 L136 238 Z M164 238 L196 212 L228 238 Z" style={{ fill: "var(--r01-grey-600)" }} />
-      <rect x="124" y="170" width="52" height="130" style={{ fill: "var(--r01-red)" }} />
-      <rect x="130" y="128" width="40" height="44" style={{ fill: "var(--r01-red)" }} />
-      <path d="M140 168 v-18 a10 10 0 0 1 20 0 v18 Z" style={{ fill: "var(--r01-white)" }} />
-      <path d="M124 130 L150 52 L176 130 Z" style={{ fill: "var(--r01-black)" }} />
-      <path d="M150 52 V36" style={{ stroke: "var(--r01-black)", strokeWidth: 4, strokeLinecap: "round" }} />
-      <circle cx="150" cy="208" r="17" style={{ fill: "var(--r01-white)" }} />
-      <path d="M150 208 V196 M150 208 H159" style={{ stroke: "var(--r01-black)", strokeWidth: 3, strokeLinecap: "round" }} />
-      <rect x="142" y="262" width="16" height="38" rx="8" style={{ fill: "var(--r01-red-deep)" }} />
-      <path d={wave(318)} style={{ fill: "none", stroke: "var(--r01-black)", strokeWidth: 7, strokeLinecap: "round" }} />
-      <path d={wave(342)} style={{ fill: "none", stroke: "var(--r01-red)", strokeWidth: 7, strokeLinecap: "round" }} />
-      <path d={wave(366)} style={{ fill: "none", stroke: "var(--r01-black)", strokeWidth: 7, strokeLinecap: "round" }} />
-    </>
-  );
+/**
+ * Heidi's logo icon (chair, desk, diamond, 百 tile, person; assets/images/logo-icon.svg, 460 × 234),
+ * centred on the 300 × 400 table top and 260 face units wide.
+ */
+function LogoFace() {
+  const w = 260;
+  const h = (w * 234) / 460;
+  return <image href={logoIcon} x={(300 - w) / 2} y={(400 - h) / 2} width={w} height={h} />;
 }
 
 const TABLE_SCENE = {
   id: "table",
-  label: "The room01890 logo: a table whose top is a mahjong tile, with four red chairs around it",
+  label: "A table with the room01890 logo on its top, and four red chairs around it",
   floor: mat(GREY, "var(--r01-white)"),
   pieces: [
     { delay: 260, inward: [0, 1], parts: chair({ at: [0, -2.5], back: "-y" }) },
@@ -151,7 +138,7 @@ const TABLE_SCENE = {
           "var(--r01-grey-300)",
           "var(--r01-grey-100)",
         ]),
-        tableArt(FaceWinchester, "url(#r01-engrave)"),
+        tableArt(LogoFace),
       ],
     },
     { delay: 380, inward: [-1, 0], parts: chair({ at: [3, 0], back: "+x" }) },
@@ -863,12 +850,6 @@ function SceneLayer({ step, next = null, out = false, leaving = null }) {
 export function HeroScene({ step, next = null, prev = null, leaving = null }) {
   return (
     <svg className="r01-scene" viewBox="-390 -300 780 540" role="img" aria-label={step.game ? step.game.label : step.scene.label}>
-      <defs>
-        <filter id="r01-engrave" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
-          <feDropShadow dx="-1.6" dy="-1.6" stdDeviation="0.4" floodColor="#000000" floodOpacity="0.55" result="lip" />
-          <feDropShadow in="lip" dx="1.6" dy="1.6" stdDeviation="0.3" floodColor="#ffffff" floodOpacity="0.9" />
-        </filter>
-      </defs>
       {prev && <SceneLayer key={prev.scene.id} step={prev} out />}
       <SceneLayer key={step.scene.id} step={step} next={next} leaving={leaving} />
     </svg>
