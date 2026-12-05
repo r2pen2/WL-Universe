@@ -1,37 +1,33 @@
 /*
  * Room 01890 — rebuild of room01890.com.
  * Measurements come from the source at 1440px (desktop), 1000px (tablet) and 390px (mobile).
- * Palette (WL-42): mahjong colours, purple, red, olive and cream, with cream as the page base.
- * Contrast (WCAG 2.x, AA = 4.5:1): plum ink on cream 14.5:1, purple on cream 9.9:1, red on cream
- * 5.7:1, olive on cream 5.1:1, muted on cream 7.1:1, cream on purple 9.9:1, ivory on red 6.3:1.
+ * Palette: black, red and white, like Heidi's logo, with white as the page base and warm greys.
+ * Contrast (WCAG 2.x, AA = 4.5:1): black on white 18.4:1, black on grey-100 15.5:1, red on white
+ * 5.6:1, red on grey-100 4.7:1, white on red 5.6:1, white on black 18.4:1, grey-600 on white 6.8:1,
+ * grey-600 on grey-100 5.7:1.
  */
 :root {
-  --r01-cream: #f6efdd;
-  --r01-cream-deep: #eadfc4;
-  --r01-ivory: #fffbf0;
-  --r01-purple: #4b2a6b;
-  --r01-purple-mid: #5e3786;
-  --r01-purple-deep: #2e1a45;
-  --r01-red: #b3261e;
-  --r01-red-mid: #c73a2f;
-  --r01-red-deep: #8c1d17;
-  --r01-olive: #5e6b2e;
-  --r01-olive-mid: #6f7d38;
-  --r01-olive-deep: #48521f;
-  --r01-plum-ink: #241a2e;
-  --r01-muted: #574b5e;
-  --r01-tile-side: #efe5cc;
-  --r01-tile-shade: #ddd0b0;
+  --r01-white: #ffffff;
+  --r01-grey-50: #f7f6f5;
+  --r01-grey-100: #edebe9;
+  --r01-grey-200: #dcd9d6;
+  --r01-grey-300: #c4c0bc;
+  --r01-grey-600: #5e5a57;
+  --r01-black: #141414;
+  --r01-black-mid: #333333;
+  --r01-black-deep: #000000;
+  --r01-red: #c62828;
+  --r01-red-mid: #d84040;
+  --r01-red-deep: #9e1f1f;
 
-  /* The rebuild's original role names, now mapped onto the mahjong palette. */
-  --r01-navy: var(--r01-plum-ink); /* main text */
-  --r01-ink: var(--r01-purple); /* primary buttons, date blocks, focus rings */
-  --r01-slate: var(--r01-muted); /* secondary text */
-  --r01-mist: #ddd0b0; /* contact form panel, input borders */
-  --r01-cloud: var(--r01-cream-deep); /* header, footer, card borders */
-  --r01-stone: #e6dbbf; /* image placeholders, "Our Space" band */
-  --r01-paper: var(--r01-cream); /* page background */
-  --r01-white: var(--r01-ivory); /* cards */
+  /* The rebuild's original role names, mapped onto the palette. */
+  --r01-navy: var(--r01-black); /* main text */
+  --r01-ink: var(--r01-black); /* primary buttons, focus rings */
+  --r01-slate: var(--r01-grey-600); /* secondary text */
+  --r01-mist: var(--r01-grey-200); /* contact form panel, input borders */
+  --r01-cloud: var(--r01-grey-100); /* header, footer, card borders */
+  --r01-stone: var(--r01-grey-100); /* image placeholders, "Our Space" band */
+  --r01-paper: var(--r01-white); /* page background */
 
   --r01-display: "Wix Madefor Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --r01-text: "Wix Madefor Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -112,7 +108,7 @@ body {
   z-index: 1001;
   transform: translate(-50%, -200%);
   background: var(--r01-paper);
-  color: var(--r01-purple);
+  color: var(--r01-black);
   font-size: 14px;
   padding: 8px 12px;
   text-decoration: none;
@@ -168,27 +164,27 @@ body {
   outline-offset: 3px;
 }
 .r01-button--ink {
-  background: var(--r01-purple);
-  color: var(--r01-cream);
+  background: var(--r01-black);
+  color: var(--r01-white);
 }
 .r01-button--ink:hover {
-  background: var(--r01-purple-deep);
-  color: var(--r01-cream);
+  background: var(--r01-black-mid);
+  color: var(--r01-white);
 }
 .r01-button--paper {
-  background: var(--r01-ivory);
-  color: var(--r01-purple);
+  background: var(--r01-white);
+  color: var(--r01-black);
 }
 .r01-button--paper:hover {
-  color: var(--r01-purple);
+  color: var(--r01-black);
 }
 .r01-button--red {
   background: var(--r01-red);
-  color: var(--r01-ivory);
+  color: var(--r01-white);
 }
 .r01-button--red:hover {
   background: var(--r01-red-deep);
-  color: var(--r01-ivory);
+  color: var(--r01-white);
 }
 .r01-button[disabled] {
   opacity: 0.6;
@@ -201,8 +197,8 @@ body {
   position: sticky;
   top: 0;
   z-index: 300;
-  /* A purple rule under the cream bar. */
-  box-shadow: 0 3px 0 var(--r01-purple);
+  /* A red rule under the grey bar. */
+  box-shadow: 0 3px 0 var(--r01-red);
 }
 .r01-header-wrap nav.nextui-navbar,
 .r01-header-wrap .nextui-navbar {
@@ -283,7 +279,7 @@ body {
   line-height: 1.3;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--r01-olive);
+  color: var(--r01-red);
 }
 
 /* ---------- Hero ---------- */
@@ -298,9 +294,9 @@ body {
   position: relative;
   overflow: hidden; /* clips the pieces while they fall in from above */
   background:
-    radial-gradient(ellipse at 30% 62%, var(--r01-ivory) 0%, transparent 60%),
-    var(--r01-cream);
-  color: var(--r01-plum-ink);
+    radial-gradient(ellipse at 30% 62%, var(--r01-white) 0%, transparent 60%),
+    var(--r01-grey-50);
+  color: var(--r01-black);
 }
 .r01-hero__inner {
   display: grid;
@@ -343,14 +339,14 @@ body {
   font-size: clamp(48px, 6.2vw, 96px);
   line-height: 0.95;
   letter-spacing: -0.02em !important;
-  color: var(--r01-purple);
+  color: var(--r01-black);
 }
 .r01-wordmark__zip {
   color: var(--r01-red);
 }
 .r01-hero .r01-hero__title {
   margin-top: 24px;
-  color: var(--r01-plum-ink);
+  color: var(--r01-black);
   font-size: clamp(22px, 2.2vw, 32px);
   line-height: 1.2;
 }
@@ -358,7 +354,7 @@ body {
   margin-top: 12px;
   font-size: clamp(16px, 1.25vw, 19px);
   line-height: 1.45;
-  color: var(--r01-muted);
+  color: var(--r01-grey-600);
 }
 .r01-hero__actions {
   display: flex;
@@ -374,10 +370,10 @@ body {
   font-weight: 500;
 }
 .r01-hero__link {
-  color: var(--r01-purple);
+  color: var(--r01-black);
   font-size: 16px;
   text-decoration: underline;
-  text-decoration-color: var(--r01-olive);
+  text-decoration-color: var(--r01-red);
   text-underline-offset: 4px;
 }
 .r01-hero__link:hover {
@@ -472,7 +468,7 @@ body {
 }
 .r01-steam {
   fill: none;
-  stroke: var(--r01-muted);
+  stroke: var(--r01-grey-600);
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0;
@@ -647,13 +643,13 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  background: rgba(46, 26, 69, 0);
+  background: rgba(0, 0, 0, 0);
   transition: background 0.25s ease;
   pointer-events: none;
 }
 .r01-gallery__item:hover::after,
 .r01-gallery__item:focus-within::after {
-  background: rgba(46, 26, 69, 0.55);
+  background: rgba(0, 0, 0, 0.55);
 }
 .r01-gallery__open {
   position: absolute;
@@ -901,7 +897,7 @@ a.r01-contact__value {
 
 .r01-footer {
   background: var(--r01-cloud);
-  border-top: 6px solid var(--r01-olive);
+  border-top: 6px solid var(--r01-red);
   padding: 68px var(--r01-gutter) 45px;
 }
 .r01-footer__grid {
@@ -962,7 +958,7 @@ a.r01-contact__value {
 .r01-footer__rule {
   margin: 90px 0 0;
   border: 0;
-  border-top: 1px solid var(--r01-purple);
+  border-top: 1px solid var(--r01-black);
   opacity: 1;
 }
 .r01-footer__bottom {
@@ -1018,7 +1014,7 @@ a.r01-contact__value {
   margin: 59px auto 0;
   max-width: 616px;
   border: 1px solid var(--r01-cloud);
-  border-top: 4px solid var(--r01-purple);
+  border-top: 4px solid var(--r01-black);
   background: var(--r01-white);
 }
 .r01-service__media {
@@ -1324,7 +1320,7 @@ a.r01-contact__value {
   align-items: center;
   padding: 12px 0;
   background: var(--r01-red);
-  color: var(--r01-ivory);
+  color: var(--r01-white);
   border-radius: 4px;
   font-family: var(--r01-display);
   line-height: 1.1;
@@ -1357,7 +1353,7 @@ a.r01-contact__value {
 }
 .r01-evcard__title a:hover,
 .r01-evcard__title a:focus-visible {
-  color: var(--r01-purple);
+  color: var(--r01-black);
   text-decoration: underline;
   text-decoration-color: var(--r01-red);
 }
@@ -1402,7 +1398,7 @@ a.r01-contact__value {
   color: var(--r01-ink);
 }
 .r01-evbadge--cancelled {
-  background: #f3dcd6;
+  background: #fbe4e4;
   color: var(--r01-red-deep);
 }
 .r01-evbadge--draft {
@@ -1477,7 +1473,7 @@ a.r01-contact__value {
 }
 .r01-evdetail__facts dt {
   font-weight: 600;
-  color: var(--r01-purple);
+  color: var(--r01-black);
 }
 .r01-evdetail__facts dd {
   margin: 0;
@@ -1525,7 +1521,7 @@ a.r01-contact__value {
   padding: 20px;
   background: var(--r01-white);
   border: 1px solid var(--r01-cloud);
-  border-top: 4px solid var(--r01-olive);
+  border-top: 4px solid var(--r01-red);
   border-radius: 6px;
 }
 .r01-tickets__row {
@@ -1574,6 +1570,6 @@ a.r01-contact__value {
   margin: 32px auto 0;
   padding: 16px 20px;
   background: var(--r01-white);
-  border-left: 4px solid var(--r01-olive);
+  border-left: 4px solid var(--r01-red);
   font-size: 18px;
 }
