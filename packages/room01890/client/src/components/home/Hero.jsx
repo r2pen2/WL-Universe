@@ -83,8 +83,13 @@ function useTimeline() {
     return () => clearTimeout(id);
   }, [index, prev, leaving, reduced, visible]);
 
-  if (reduced) return { step: TIMELINE[0], prev: null, leaving: null };
-  return { step: TIMELINE[index], prev: prev === null ? null : TIMELINE[prev], leaving };
+  if (reduced) return { step: TIMELINE[0], next: null, prev: null, leaving: null };
+  return {
+    step: TIMELINE[index],
+    next: TIMELINE[(index + 1) % TIMELINE.length],
+    prev: prev === null ? null : TIMELINE[prev],
+    leaving,
+  };
 }
 
 /** The wordmark, copy and buttons. Memoised: the scene changing never re-renders or re-animates it. */
@@ -114,8 +119,8 @@ const HeroCopy = memo(function HeroCopy() {
 
 /** The scene, with its own timeline state, so stepping it re-renders nothing else. */
 function HeroSceneCycle() {
-  const { step, prev, leaving } = useTimeline();
-  return <HeroScene step={step} prev={prev} leaving={leaving} />;
+  const { step, next, prev, leaving } = useTimeline();
+  return <HeroScene step={step} next={next} prev={prev} leaving={leaving} />;
 }
 
 /** Hero: the scene on the left third line, the wordmark and "Book the room" on the right one. */

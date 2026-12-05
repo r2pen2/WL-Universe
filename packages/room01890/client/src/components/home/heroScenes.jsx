@@ -521,13 +521,16 @@ function Grain() {
 const COFFEE_TABLE = {
   id: "coffee-table",
   label: "Illustration: a round wooden coffee table with two chairs",
+  // Movable chairs: a piece with `seat` is a chair placed here, unless the contents on the table
+  // declare their own `seats` (chess moves this one across so the players face each other).
+  seats: { guest: { at: [0, -2.5], back: "-y" } },
   floor: [
     { t: "disc", c: [0, 0, 0], r: 3.3, style: { fill: "var(--r01-olive)" } },
     { t: "disc", c: [0, 0, 0.01], r: 3.0, style: { fill: "none", stroke: "var(--r01-cream)", strokeWidth: 2, strokeDasharray: "10 8" } },
     { t: "disc", c: [0.4, 0.4, 0.02], r: 1.6, style: SHADOW },
   ],
   pieces: [
-    { delay: 200, parts: chair({ at: [0, -2.5], back: "-y" }) },
+    { delay: 200, seat: "guest" }, // behind the table wherever it goes, so it's drawn first
     {
       delay: 0,
       parts: [
@@ -591,6 +594,8 @@ const CHESS_POSITION = [
 const CHESS_GAME = {
   id: "chess",
   label: "Illustration: a chess game in progress on a round wooden coffee table",
+  // Across the board from the other chair (+x): black's side is -x, white's +x.
+  seats: { guest: { at: [-3, 0], back: "-x" } },
   pieces: [
     CHESS_BOARD.piece("var(--r01-ivory)", "var(--r01-purple-mid)", ["var(--r01-purple)", "var(--r01-purple-deep)", "var(--r01-purple-mid)"]),
     ...placePieces(CHESS_POSITION, chessPiece),
@@ -701,24 +706,40 @@ const Pieces = ({ pieces, offset = 0 }) =>
  * scene id, so it stays mounted while only its contents change; `out` fades the whole layer out
  * (while the next scene's layer drops in on top), `leaving === "game"` lifts the contents off.
  */
-function SceneLayer({ step, out = false, leaving = null }) {
+/** Where a movable chair sits in `step`: the contents' seat if they declare one, else the scene's. */
+const seatOf = (step, seat) => step.game?.seats?.[seat] ?? step.scene.seats[seat];
+
+function SceneLayer({ step, next = null, out = false, leaving = null }) {
   const { scene, mat, game, gameDelay = 0 } = step;
   return (
     <g className={out ? "r01-scene--out" : undefined}>
       <g className="r01-scene__floor">
         <Parts parts={scene.floor} />
       </g>
-      {scene.pieces.map((piece, i) => (
-        <g key={i}>
-          <Pieces pieces={[piece]} />
-          {piece.top && mat && <Pieces key="mat" pieces={[PLAY_MAT]} />}
-          {piece.top && game && (
-            <g key={game.id} className={leaving === "game" ? "r01-lift" : undefined}>
-              <Pieces pieces={game.pieces} offset={gameDelay} />
+      {scene.pieces.map((piece, i) => {
+        if (piece.seat) {
+          // A movable chair: keyed by where it sits, so moving it drops a new one in; it lifts off
+          // with the contents when the next contents seat it elsewhere.
+          const at = seatOf(step, piece.seat);
+          const moving = leaving === "game" && next && seatOf(next, piece.seat) !== at;
+          return (
+            <g key={`${piece.seat}@${at.at}`} className={moving ? "r01-lift" : undefined}>
+              <Pieces pieces={[{ delay: piece.delay, parts: chair(at) }]} />
             </g>
-          )}
-        </g>
-      ))}
+          );
+        }
+        return (
+          <g key={i}>
+            <Pieces pieces={[piece]} />
+            {piece.top && mat && <Pieces key="mat" pieces={[PLAY_MAT]} />}
+            {piece.top && game && (
+              <g key={game.id} className={leaving === "game" ? "r01-lift" : undefined}>
+                <Pieces pieces={game.pieces} offset={gameDelay} />
+              </g>
+            )}
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -726,9 +747,9 @@ function SceneLayer({ step, out = false, leaving = null }) {
 /**
  * The hero's one SVG. It is never remounted (same box the whole time, no layout shift); scene
  * layers come and go inside it. During a change of table, `prev` (the outgoing step) fades out
- * while `step`'s scene drops in over it.
+ * while `step`'s scene drops in over it. While contents lift off, `next` is the step after.
  */
-export function HeroScene({ step, prev = null, leaving = null }) {
+export function HeroScene({ step, next = null, prev = null, leaving = null }) {
   return (
     <svg className="r01-scene" viewBox="-390 -300 780 540" role="img" aria-label={step.game ? step.game.label : step.scene.label}>
       <defs>
@@ -738,7 +759,7 @@ export function HeroScene({ step, prev = null, leaving = null }) {
         </filter>
       </defs>
       {prev && <SceneLayer key={prev.scene.id} step={prev} out />}
-      <SceneLayer key={step.scene.id} step={step} leaving={leaving} />
+      <SceneLayer key={step.scene.id} step={step} next={next} leaving={leaving} />
     </svg>
   );
 }
