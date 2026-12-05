@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import logoIcon from "../../assets/images/logo-icon.svg";
 
 /*
@@ -156,17 +157,66 @@ function ScreenSlide() {
 }
 
 const SCREEN = { x: -2.4, y: 1.6, z0: 0.95, z1: 2.75 };
-const MEETING_CHAIRS = [-0.9, 0.5, 1.9]
-  .flatMap((x) => [-1.3, 0, 1.3].map((y) => [x, y]))
-  .sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
 const LENS = [2.8, 0, 1.15];
 
-const MEETING = {
-  id: "meeting",
-  label: "Illustration: rows of chairs on a red carpet, facing a projector screen",
+/* ---------- The room: one red carpet whose contents change (meeting, then a circle) ---------- */
+
+/**
+ * A chair at c = [x, y] turned by `a` (radians): `a` points from the seat to its backrest, so the
+ * chair faces the other way. Built from rotated boxes ("rbox"). Returns parts in painter's order.
+ */
+function rotChair(c, a, { h = 0.36, seat = [0.9, 1.04], top = 1.95, seatFill = GREY, legFill = BLACK } = {}) {
+  const u = [Math.cos(a), Math.sin(a)]; // toward the backrest
+  const v = [-u[1], u[0]];
+  const at = (du, dv) => [c[0] + du * u[0] + dv * v[0], c[1] + du * u[1] + dv * v[1]];
+  const rbox = (centre, hu, hv, z, fill) => ({ t: "rbox", c: centre, h: [hu, hv], a, z, fill });
+  const legs = [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ]
+    .map(([su, sv]) => at(su * (h - 0.08), sv * (h - 0.08)))
+    .sort((p, q) => p[0] + p[1] - (q[0] + q[1]))
+    .map((p) => rbox(p, 0.05, 0.05, [0, seat[0]], legFill));
+  const t = 0.1;
+  const seatBox = rbox(c, h, h, seat, seatFill);
+  const backBox = rbox(at(h - t / 2, 0), t / 2, h, [seat[1], top], seatFill);
+  // A backrest nearer the viewer than the seat (it points toward +x+y) is drawn last.
+  return u[0] + u[1] > 0 ? [...legs, seatBox, backBox] : [backBox, ...legs, seatBox];
+}
+const ROOM_CHAIR = { legFill: ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-600)"] };
+
+/*
+ * The same nine chairs in both arrangements, index-matched: rows of three facing the screen
+ * (backrests toward +x), then a circle of nine facing in. Both lists are ordered by angle around
+ * the room's centre, and each chair's circle seat is three places (~120°) further round, so the
+ * chairs spiral the same way into the circle (see GlideChair).
+ */
+const byAngle = (p, q) => Math.atan2(p.c[1], p.c[0]) - Math.atan2(q.c[1], q.c[0]);
+const ROW_SEATS = [-0.9, 0.5, 1.9].flatMap((x) => [-1.3, 0, 1.3].map((y) => ({ c: [x, y], a: 0 }))).sort(byAngle);
+const RING = Array.from({ length: 9 }, (_, i) => {
+  const a = -Math.PI + (i * 2 * Math.PI) / 9 + 0.2;
+  return { c: [2.1 * Math.cos(a), 2.1 * Math.sin(a)], a };
+}).sort(byAngle);
+const CIRCLE_SEATS = [...RING.slice(3), ...RING.slice(0, 3)];
+
+const ROOM = {
+  id: "room",
+  label: "Illustration: a room with a red carpet",
   floor: mat(RED, "var(--r01-white)", null),
+  // Contents' pieces go in three layers: "back" (behind the chairs), "mid" (sorted in among the
+  // chairs at depth `midDepth`) and "front". The chairs come from the contents' `chairs`.
+  pieces: [{ contents: "back" }, { chairs: true }, { contents: "front" }],
+};
+
+const MEETING_SET = {
+  id: "meeting",
+  label: "Illustration: rows of chairs on a red carpet, facing a projector screen showing the room01890 logo",
+  chairs: ROW_SEATS,
   pieces: [
     {
+      layer: "back",
       delay: 0,
       parts: [
         box(-2.5, -2.42, -1.54, -1.46, 0, SCREEN.z0, DEEP),
@@ -180,10 +230,6 @@ const MEETING = {
         box(-2.55, -2.35, -1.7, 1.7, SCREEN.z1, 2.85, BLACK),
       ],
     },
-    ...MEETING_CHAIRS.map((at, i) => ({
-      delay: 220 + i * 50,
-      parts: chair({ at, back: "+x", h: 0.36, seat: [0.9, 1.04], top: 1.95, seatFill: GREY, legFill: ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-600)"] }),
-    })),
     { delay: 560, parts: [box(2.75, 3.25, -0.25, 0.25, 0, 1.0, DEEP)] },
     {
       delay: 640,
@@ -201,45 +247,6 @@ const MEETING = {
       ],
     },
   ],
-};
-
-/* ---------- Circle: chairs in a ring on the red carpet, facing each other ---------- */
-
-/**
- * A chair turned to face the angle `a` (radians) inward, at radius r: built from rotated boxes
- * ("rbox"), backrest on the outside. Returns parts in painter's order.
- */
-function ringChair(a, r, { h = 0.36, seat = [0.9, 1.04], top = 1.95, seatFill = GREY, legFill = BLACK } = {}) {
-  const u = [Math.cos(a), Math.sin(a)]; // outward
-  const v = [-u[1], u[0]];
-  const c = [r * u[0], r * u[1]];
-  const at = (du, dv) => [c[0] + du * u[0] + dv * v[0], c[1] + du * u[1] + dv * v[1]];
-  const rbox = (centre, hu, hv, z, fill) => ({ t: "rbox", c: centre, h: [hu, hv], a, z, fill });
-  const legs = [
-    [-1, -1],
-    [-1, 1],
-    [1, -1],
-    [1, 1],
-  ]
-    .map(([su, sv]) => at(su * (h - 0.08), sv * (h - 0.08)))
-    .sort((p, q) => p[0] + p[1] - (q[0] + q[1]))
-    .map((p) => rbox(p, 0.05, 0.05, [0, seat[0]], legFill));
-  const t = 0.1;
-  const seatBox = rbox(c, h, h, seat, seatFill);
-  const backBox = rbox(at(h - t / 2, 0), t / 2, h, [seat[1], top], seatFill);
-  // A backrest nearer the viewer than the seat (outward points toward +x+y) is drawn last.
-  return u[0] + u[1] > 0 ? [...legs, seatBox, backBox] : [backBox, ...legs, seatBox];
-}
-
-const CIRCLE_CHAIRS = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4).sort(
-  (a, b) => Math.cos(a) + Math.sin(a) - (Math.cos(b) + Math.sin(b)),
-);
-
-const CIRCLE = {
-  id: "circle",
-  label: "Illustration: eight chairs in a circle on a red carpet",
-  floor: mat(RED, "var(--r01-white)", null),
-  pieces: CIRCLE_CHAIRS.map((a, i) => ({ delay: i * 70, parts: ringChair(a, 2.1) })),
 };
 
 /* ---------- Games played on the logo table ---------- */
@@ -629,6 +636,31 @@ const CHESS_GAME = {
 /** What goes on the coffee table, in order. Add to it like GAMES. */
 export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
 
+/* The circle: after the projector lifts out and the chairs glide round, a small round coffee
+   table (the coffee table's, scaled down) drops into the middle. */
+const SMALL_TABLE_Z = 1.15;
+const CIRCLE_SET = {
+  id: "circle",
+  label: "Illustration: nine chairs in a circle on a red carpet around a small round coffee table",
+  chairs: CIRCLE_SEATS,
+  midDepth: 0,
+  pieces: [
+    {
+      layer: "mid",
+      delay: 1700, // after the chairs have spiralled into the circle (8 × GLIDE_STAGGER + GLIDE_MS)
+      parts: [
+        { t: "cyl", c: [0, 0], r: 0.4, z: [0, 0.07], fill: [WOOD.side, WOOD.dark] },
+        { t: "cyl", c: [0, 0], r: 0.09, z: [0.07, SMALL_TABLE_Z - 0.1], fill: [WOOD.side, WOOD.dark] },
+        { t: "cyl", c: [0, 0], r: 0.75, z: [SMALL_TABLE_Z - 0.1, SMALL_TABLE_Z], fill: [WOOD.top, WOOD.side] },
+        { t: "art", plane: "top", origin: [0, 0, SMALL_TABLE_Z], scale: 0.47, art: Grain },
+      ],
+    },
+  ],
+};
+
+/** What happens in the room, in order. Add to it like GAMES. */
+export const ROOM_CONTENTS = [MEETING_SET, CIRCLE_SET];
+
 /**
  * What the hero shows, in order; it loops. Each step is a scene (a table), optionally with the
  * play mat and some contents on it (`game`: a game, or the coffee cups), and `ms` = how long it
@@ -639,8 +671,7 @@ export const COFFEE_TABLE_CONTENTS = [COFFEE_CHAT, CHESS_GAME];
 export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
   ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
-  { scene: MEETING, ms: 5400 },
-  { scene: CIRCLE, ms: 5000 },
+  ...ROOM_CONTENTS.map((game, i) => ({ scene: ROOM, game, ms: i === 0 ? 5400 : 6400 })),
   ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 5000 })),
 ];
 
@@ -784,15 +815,82 @@ function Slide({ inward, by, children }) {
 }
 const INWARD = { "-x": [1, 0], "+x": [-1, 0], "-y": [0, 1], "+y": [0, -1] };
 
+/** Room chairs spiral to new seats: each takes GLIDE_MS, starting GLIDE_STAGGER ms after the last. */
+const GLIDE_MS = 1000;
+const GLIDE_STAGGER = 70;
+const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const TAU = 2 * Math.PI;
+const polar = ([x, y]) => [Math.hypot(x, y), Math.atan2(y, x)];
+
+/**
+ * A room chair that drops in once, then, whenever its seat changes, spirals there: in world space
+ * about the room's centre, the angle sweeps forward (counter-clockwise) and the radius eases to the
+ * seat's, while the chair turns to its new facing. requestAnimationFrame re-projects just this
+ * chair each frame. The seats are constants, so a new `seat` object means a new place to go.
+ */
+function GlideChair({ seat, index }) {
+  const [pose, setPose] = useState(seat);
+  const current = useRef(seat);
+  useEffect(() => {
+    const from = current.current;
+    if (from === seat) return undefined;
+    const [r0, t0] = polar(from.c);
+    const [r1, t1] = polar(seat.c);
+    const sweep = (((t1 - t0) % TAU) + TAU) % TAU; // forward, 0..360°
+    const turn = Math.atan2(Math.sin(seat.a - from.a), Math.cos(seat.a - from.a));
+    const start = performance.now() + index * GLIDE_STAGGER;
+    let frame;
+    const tick = (now) => {
+      const k = ease(Math.min(1, Math.max(0, (now - start) / GLIDE_MS)));
+      const r = r0 + (r1 - r0) * k;
+      const t = t0 + sweep * k;
+      const next = k === 1 ? seat : { c: [r * Math.cos(t), r * Math.sin(t)], a: from.a + turn * k };
+      current.current = next;
+      setPose(next);
+      if (k < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [seat, index]);
+  return (
+    <g className="r01-drop" style={{ animationDelay: `${220 + index * 50}ms` }}>
+      <Parts parts={rotChair(pose.c, pose.a, ROOM_CHAIR)} />
+    </g>
+  );
+}
+
 function SceneLayer({ step, next = null, out = false, leaving = null }) {
   const { scene, mat, game, gameDelay = 0 } = step;
   const by = game?.chairsIn ?? 0;
+  const lift = leaving === "game" ? "r01-lift" : undefined;
+  /** The contents' pieces in one layer ("back" | "mid" | "front"; unmarked pieces are "front"). */
+  const layer = (name) => {
+    const pieces = game ? game.pieces.filter((p) => (p.layer ?? "front") === name) : [];
+    return pieces.length ? (
+      <g key={`${game.id}-${name}`} className={lift}>
+        <Pieces pieces={pieces} offset={gameDelay} />
+      </g>
+    ) : null;
+  };
   return (
     <g className={out ? "r01-scene--out" : undefined}>
       <g className="r01-scene__floor">
         <Parts parts={scene.floor} />
       </g>
       {scene.pieces.map((piece, i) => {
+        if (piece.contents) return <g key={i}>{layer(piece.contents)}</g>;
+        if (piece.chairs) {
+          // The room's chairs and the contents' "mid" pieces, sorted back to front by where the
+          // chairs are headed. Keys stay put, so the chairs glide instead of remounting.
+          const seats = game?.chairs ?? [];
+          const items = seats.map((seat, k) => ({
+            depth: seat.c[0] + seat.c[1],
+            el: <GlideChair key={`chair-${k}`} seat={seat} index={k} />,
+          }));
+          const mid = layer("mid");
+          if (mid) items.push({ depth: game.midDepth ?? 0, el: mid });
+          return <g key={i}>{items.sort((p, q) => p.depth - q.depth).map((item) => item.el)}</g>;
+        }
         if (piece.seat) {
           // A movable chair: keyed by where it sits, so moving it drops a new one in; it lifts off
           // with the contents when the next contents seat it elsewhere.
