@@ -8,6 +8,7 @@ const { listConfiguredSites, listSites, getSite } = require("./lib/sites");
 const { resolveSiteMiddleware } = require("./lib/context");
 const { createAuthRouter } = require("./routes/auth");
 const { createChangeRequestsRouter } = require("./routes/changeRequests");
+const { createWhoamiRouter } = require("./routes/whoami");
 const logger = require("./lib/logger");
 const { getOrCreateContext } = require("./lib/context");
 const { planeConfig, createPlaneClient } = require("./lib/plane");
@@ -46,6 +47,8 @@ app.use(requireApiKey);
 app.use(resolveSiteMiddleware);
 app.use("/site-auth", createAuthRouter());
 app.use("/change-requests", createChangeRequestsRouter());
+// Server-side "who is this admin" for other WL services (wl-events bookings admin, WL-39).
+app.use("/whoami", createWhoamiRouter());
 
 app.use((_req, res) => {
   res.status(404).json({ ok: false, error: "Not found" });
