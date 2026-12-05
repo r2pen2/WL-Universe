@@ -287,12 +287,11 @@ const PLAY_MAT = {
 const matArt = (art) => ({ t: "art", plane: "top", origin: [-MAT.x, MAT.y, MZ], art });
 
 /* Mahjong, mid-game: four walls (two tiles high, some drawn), four hands, a few discards. */
-/* Real mahjong colours (an exception to the site palette): bone faces, slate backs (the checkers'
-   slate), and
-   purple, black, red and olive suit marks. */
-const MJ = { face: "#f6f0e1", side: "#e7dcc4", shade: "#d3c5a6", back: "#5f6b76", backMid: "#727e89" };
+/* Tiles are solid ivory blocks: ivory faces and sides, a darker cream on the top of each tile
+   lying face-down (no separate back layer). Suit marks are purple, black, red and olive. */
+const MJ = { face: "#f6f0e1", side: "#ece2cb", shade: "#d9c7a0", top: "#d9c7a0" };
 const TILE_FACE = [MJ.side, MJ.shade, MJ.face];
-const TILE_DOWN = [MJ.back, MJ.shade, MJ.side];
+const TILE_DOWN = [MJ.top, MJ.shade, MJ.side];
 const MARKS = ["#5b2a86", "#1a1a1a", "#c62828", "#5e6b2e"];
 const STEP = 0.22;
 const along = (n) => Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * STEP);
@@ -306,8 +305,8 @@ function wall(axis, at, n, missing = []) {
       const z0 = MZ + layer * 0.1;
       parts.push(
         axis === "x"
-          ? box(c - 0.1, c + 0.1, at - 0.15, at + 0.15, z0, z0 + 0.1, TILE_DOWN)
-          : box(at - 0.15, at + 0.15, c - 0.1, c + 0.1, z0, z0 + 0.1, TILE_DOWN),
+          ? box(c - 0.1, c + 0.1, at - 0.15, at + 0.15, z0, z0 + 0.094, TILE_DOWN)
+          : box(at - 0.15, at + 0.15, c - 0.1, c + 0.1, z0, z0 + 0.094, TILE_DOWN),
       );
     });
   });
@@ -319,7 +318,7 @@ function hand(axis, at, n, facing) {
   const parts = [];
   along(n).forEach((c, k) => {
     const shown = facing[0] === "+";
-    const fill = shown ? TILE_FACE : [MJ.side, MJ.backMid, MJ.back];
+    const fill = shown ? TILE_FACE : [MJ.top, MJ.shade, MJ.side];
     const z1 = MZ + 0.28;
     if (axis === "x") {
       parts.push(box(c - 0.1, c + 0.1, at - 0.05, at + 0.05, MZ, z1, shown ? fill : [fill[0], fill[1], fill[2]]));
