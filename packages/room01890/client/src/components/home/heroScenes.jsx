@@ -370,15 +370,20 @@ const fan = (x, y, rot, cards) =>
   };
 const BACKS = [null, null, null, null, null];
 
+/*
+ * The deck sits in the back-left corner and the trick is kept tight around the centre (135, 185),
+ * so neither touches a hand; the hands sit right at the mat's edges (each fan reaches ~35 units in
+ * from its edge and ~61 to each side).
+ */
 function Trick() {
   return (
     <>
       {[0, 1, 2].map((i) => (
-        <Card key={i} card={null} transform={`translate(${70 - i * 1.5} ${185 - i * 1.5})`} />
+        <Card key={i} card={null} transform={`translate(${40 - i * 1.5} ${52 - i * 1.5})`} />
       ))}
-      <Card card={["7", "heart"]} transform="translate(135 160) rotate(-12)" />
-      <Card card={["9", "spade"]} transform="translate(160 192) rotate(8)" />
-      <Card card={["Q", "heart"]} transform="translate(124 206) rotate(20)" />
+      <Card card={["7", "heart"]} transform="translate(124 172) rotate(-12)" />
+      <Card card={["9", "spade"]} transform="translate(147 188) rotate(8)" />
+      <Card card={["Q", "heart"]} transform="translate(130 202) rotate(20)" />
     </>
   );
 }
@@ -387,14 +392,14 @@ const CARD_GAME = {
   id: "cards",
   label: "Illustration: a card game in progress on the room01890 table",
   pieces: [
-    { delay: 0, parts: [matArt(fan(135, 60, 180, BACKS))] },
-    { delay: 90, parts: [matArt(fan(232, 185, -90, BACKS))] },
-    { delay: 180, parts: [matArt(fan(38, 185, 90, BACKS))] },
+    { delay: 0, parts: [matArt(fan(135, 52, 180, BACKS))] },
+    { delay: 90, parts: [matArt(fan(239, 185, -90, BACKS))] },
+    { delay: 180, parts: [matArt(fan(31, 185, 90, BACKS))] },
     {
       delay: 270,
       parts: [
         matArt(
-          fan(135, 312, 0, [
+          fan(135, 320, 0, [
             ["A", "spade"],
             ["K", "heart"],
             ["10", "club"],
