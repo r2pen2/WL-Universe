@@ -442,7 +442,8 @@ body {
 }
 /*
  * Scene cycling (WL-45): Hero.jsx steps through TIMELINE in heroScenes.jsx. Between steps on the
- * same table the contents lift off (450 ms); between tables the whole scene fades out (450 ms).
+ * same table the contents lift off (450 ms); between tables the old scene fades out (450 ms) while
+ * the new one drops in over it, in the same SVG.
  * A projector beam fades in; coffee steam drifts up on a loop.
  */
 .r01-scene__fade {

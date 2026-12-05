@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Header, Text } from "../Wl.jsx";
 import { HeroScene, TIMELINE } from "./heroScenes.jsx";
@@ -13,15 +13,13 @@ import { HeroScene, TIMELINE } from "./heroScenes.jsx";
  * hidden. Every scene uses the same SVG viewBox, so the reserved box never changes (no layout shift).
  */
 
-/** The lift-off / fade-out between steps (matches .r01-lift and .r01-scene--out). */
+/**
+ * The lift-off / crossfade between steps (matches .r01-lift and .r01-scene--out). Same table: the
+ * contents lift off, then the next contents drop in. New table: the old scene fades out while the
+ * new one drops in over it, inside the same SVG. Only that SVG re-renders; the copy is memoised.
+ */
 const OUT_MS = 450;
 
-/** What leaves when going from step a to step b: the whole scene, the table's contents, or nothing. */
-function leavingKind(a, b) {
-  if (a.scene !== b.scene) return "scene";
-  if (a.game && a.game !== b.game) return "game";
-  return null;
-}
 
 function useMediaQuery(query) {
   const [matches, setMatches] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
@@ -45,7 +43,7 @@ function usePageVisible() {
   return visible;
 }
 
-/** The TIMELINE step to show, and what (if anything) is on its way out. */
+/** The TIMELINE step to show, the outgoing step during a change of table, and whether contents are lifting off. */
 function useTimeline() {
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const visible = usePageVisible();
@@ -54,58 +52,81 @@ function useTimeline() {
     const n = Number(new URLSearchParams(window.location.search).get("hero-step"));
     return Number.isInteger(n) && n > 0 && n < TIMELINE.length ? n : 0;
   });
-  const [leaving, setLeaving] = useState(null);
+  const [prev, setPrev] = useState(null); // index of the outgoing step while tables crossfade
+  const [leaving, setLeaving] = useState(null); // "game" while the contents lift off
 
   useEffect(() => {
     if (reduced || !visible) return undefined; // paused; the current phase restarts when visible
     const step = TIMELINE[index];
     const nextIndex = (index + 1) % TIMELINE.length;
-    const advance = () => {
-      setIndex(nextIndex);
-      setLeaving(null);
-    };
-    const id = leaving
-      ? setTimeout(advance, OUT_MS)
-      : setTimeout(() => {
-          const kind = leavingKind(step, TIMELINE[nextIndex]);
-          if (kind) setLeaving(kind);
-          else advance(); // e.g. logo → mat + first game: nothing leaves, the mat just lands
-        }, step.ms);
+    const next = TIMELINE[nextIndex];
+    let id;
+    if (prev !== null) {
+      id = setTimeout(() => setPrev(null), OUT_MS); // crossfade done
+    } else if (leaving) {
+      id = setTimeout(() => {
+        setIndex(nextIndex);
+        setLeaving(null);
+      }, OUT_MS);
+    } else {
+      id = setTimeout(() => {
+        if (next.scene !== step.scene) {
+          setPrev(index); // new table: crossfade
+          setIndex(nextIndex);
+        } else if (step.game && step.game !== next.game) {
+          setLeaving("game"); // same table: lift the contents off first
+        } else {
+          setIndex(nextIndex); // e.g. logo → mat + first game: the mat just lands
+        }
+      }, step.ms);
+    }
     return () => clearTimeout(id);
-  }, [index, leaving, reduced, visible]);
+  }, [index, prev, leaving, reduced, visible]);
 
-  return reduced ? { index: 0, leaving: null } : { index, leaving };
+  if (reduced) return { step: TIMELINE[0], prev: null, leaving: null };
+  return { step: TIMELINE[index], prev: prev === null ? null : TIMELINE[prev], leaving };
+}
+
+/** The wordmark, copy and buttons. Memoised: the scene changing never re-renders or re-animates it. */
+const HeroCopy = memo(function HeroCopy() {
+  return (
+    <div className="r01-hero__copy">
+      <Text id="hero-eyebrow" className="r01-eyebrow r01-hero__reveal" />
+      <h1 className="r01-wordmark r01-hero__reveal" aria-label="room01890">
+        <span className="r01-wordmark__room">room</span>
+        <span className="r01-wordmark__zip">01890</span>
+      </h1>
+      <div className="r01-hero__reveal r01-hero__reveal--late">
+        <Header id="hero-header" level={2} className="r01-hero__title" />
+        <Text id="hero-text" className="r01-hero__text" />
+        <div className="r01-hero__actions">
+          <Link to="/book-online" className="r01-button r01-button--red r01-hero__button">
+            Book the room
+          </Link>
+          <Link to="/events" className="r01-hero__link">
+            See upcoming events
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/** The scene, with its own timeline state, so stepping it re-renders nothing else. */
+function HeroSceneCycle() {
+  const { step, prev, leaving } = useTimeline();
+  return <HeroScene step={step} prev={prev} leaving={leaving} />;
 }
 
 /** Hero: the scene on the left third line, the wordmark and "Book the room" on the right one. */
 export function Hero() {
-  const { index, leaving } = useTimeline();
-  const step = TIMELINE[index];
   return (
     <section id="home" className="r01-hero">
       <div className="r01-hero__inner">
         <div className="r01-hero__scene">
-          <HeroScene key={step.scene.id} step={step} leaving={leaving} />
+          <HeroSceneCycle />
         </div>
-        <div className="r01-hero__copy">
-          <Text id="hero-eyebrow" className="r01-eyebrow r01-hero__reveal" />
-          <h1 className="r01-wordmark r01-hero__reveal" aria-label="room01890">
-            <span className="r01-wordmark__room">room</span>
-            <span className="r01-wordmark__zip">01890</span>
-          </h1>
-          <div className="r01-hero__reveal r01-hero__reveal--late">
-            <Header id="hero-header" level={2} className="r01-hero__title" />
-            <Text id="hero-text" className="r01-hero__text" />
-            <div className="r01-hero__actions">
-              <Link to="/book-online" className="r01-button r01-button--red r01-hero__button">
-                Book the room
-              </Link>
-              <Link to="/events" className="r01-hero__link">
-                See upcoming events
-              </Link>
-            </div>
-          </div>
-        </div>
+        <HeroCopy />
       </div>
     </section>
   );
