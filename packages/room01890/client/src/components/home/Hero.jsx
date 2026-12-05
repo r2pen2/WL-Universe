@@ -6,8 +6,9 @@ import { HeroScene, TIMELINE } from "./heroScenes.jsx";
 /*
  * Home hero (WL-43 / WL-44 / WL-45). The left side steps through TIMELINE (heroScenes.jsx): the
  * logo table drops in first; a play mat lands on it and games are played on it one after another
- * (each lifts off before the next drops in); then the meeting room; then the coffee table with its
- * own contents (coffee, then chess); then back to the logo. The wordmark and the copy fade in once.
+ * (each lifts off before the next drops in); then the meeting room; then chairs in a circle; then
+ * the coffee table with its own contents (coffee, then chess); then back to the logo. The wordmark
+ * and the copy fade in once.
  *
  * prefers-reduced-motion: the logo table, static, no cycling. Cycling pauses while the tab is
  * hidden. Every scene uses the same SVG viewBox, so the reserved box never changes (no layout shift).

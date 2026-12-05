@@ -138,8 +138,8 @@ const TABLE_SCENE = {
   label: "The room01890 logo: a table whose top is a mahjong tile, with four red chairs around it",
   floor: mat(GREY, "var(--r01-white)"),
   pieces: [
-    { delay: 260, parts: chair({ at: [0, -2.5], back: "-y" }) },
-    { delay: 320, parts: chair({ at: [-3, 0], back: "-x" }) },
+    { delay: 260, inward: [0, 1], parts: chair({ at: [0, -2.5], back: "-y" }) },
+    { delay: 320, inward: [1, 0], parts: chair({ at: [-3, 0], back: "-x" }) },
     ...TABLE_LEGS.map((p, i) => ({ delay: i * 60, parts: tableLeg(p, BLACK) })),
     {
       delay: 520,
@@ -154,8 +154,8 @@ const TABLE_SCENE = {
         tableArt(FaceWinchester, "url(#r01-engrave)"),
       ],
     },
-    { delay: 380, parts: chair({ at: [3, 0], back: "+x" }) },
-    { delay: 440, parts: chair({ at: [0, 2.5], back: "+y" }) },
+    { delay: 380, inward: [-1, 0], parts: chair({ at: [3, 0], back: "+x" }) },
+    { delay: 440, inward: [0, -1], parts: chair({ at: [0, 2.5], back: "+y" }) },
   ],
 };
 
@@ -229,7 +229,49 @@ const MEETING = {
   ],
 };
 
+/* ---------- Circle: chairs in a ring on the red carpet, facing each other ---------- */
+
+/**
+ * A chair turned to face the angle `a` (radians) inward, at radius r: built from rotated boxes
+ * ("rbox"), backrest on the outside. Returns parts in painter's order.
+ */
+function ringChair(a, r, { h = 0.36, seat = [0.9, 1.04], top = 1.95, seatFill = GREY, legFill = BLACK } = {}) {
+  const u = [Math.cos(a), Math.sin(a)]; // outward
+  const v = [-u[1], u[0]];
+  const c = [r * u[0], r * u[1]];
+  const at = (du, dv) => [c[0] + du * u[0] + dv * v[0], c[1] + du * u[1] + dv * v[1]];
+  const rbox = (centre, hu, hv, z, fill) => ({ t: "rbox", c: centre, h: [hu, hv], a, z, fill });
+  const legs = [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ]
+    .map(([su, sv]) => at(su * (h - 0.08), sv * (h - 0.08)))
+    .sort((p, q) => p[0] + p[1] - (q[0] + q[1]))
+    .map((p) => rbox(p, 0.05, 0.05, [0, seat[0]], legFill));
+  const t = 0.1;
+  const seatBox = rbox(c, h, h, seat, seatFill);
+  const backBox = rbox(at(h - t / 2, 0), t / 2, h, [seat[1], top], seatFill);
+  // A backrest nearer the viewer than the seat (outward points toward +x+y) is drawn last.
+  return u[0] + u[1] > 0 ? [...legs, seatBox, backBox] : [backBox, ...legs, seatBox];
+}
+
+const CIRCLE_CHAIRS = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4).sort(
+  (a, b) => Math.cos(a) + Math.sin(a) - (Math.cos(b) + Math.sin(b)),
+);
+
+const CIRCLE = {
+  id: "circle",
+  label: "Illustration: eight chairs in a circle on a red carpet",
+  floor: mat(RED, "var(--r01-white)", null),
+  pieces: CIRCLE_CHAIRS.map((a, i) => ({ delay: i * 70, parts: ringChair(a, 2.1) })),
+};
+
 /* ---------- Games played on the logo table ---------- */
+
+/** How far (world units) the chairs slide in toward the table while a game is on. */
+const CHAIRS_IN = 0.3;
 
 /** The play mat that drops onto the table top (covering the logo face) before the first game. */
 const MAT = { x: 1.85, y: 1.35, z0: TABLE.topZ, z1: TABLE.topZ + 0.06 };
@@ -246,11 +288,11 @@ const matArt = (art) => ({ t: "art", plane: "top", origin: [-MAT.x, MAT.y, MZ], 
 
 /* Mahjong, mid-game: four walls (two tiles high, some drawn), four hands, a few discards. */
 /* Real mahjong colours (an exception to the site palette): bone faces, warm brown backs, and
-   green, red and blue suit marks. */
+   purple, black, red and olive suit marks. */
 const MJ = { face: "#f6f0e1", side: "#e7dcc4", shade: "#d3c5a6", back: "#8a5a2e", backMid: "#a06c3b" };
 const TILE_FACE = [MJ.side, MJ.shade, MJ.face];
 const TILE_DOWN = [MJ.back, MJ.shade, MJ.side];
-const MARKS = ["#2e7d32", "#c62828", "#1565c0"];
+const MARKS = ["#5b2a86", "#1a1a1a", "#c62828", "#5e6b2e"];
 const STEP = 0.22;
 const along = (n) => Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * STEP);
 
@@ -282,13 +324,13 @@ function hand(axis, at, n, facing) {
       parts.push(box(c - 0.1, c + 0.1, at - 0.05, at + 0.05, MZ, z1, shown ? fill : [fill[0], fill[1], fill[2]]));
       if (shown) {
         const y = at + 0.051;
-        parts.push({ t: "poly", p: [[c - 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.2], [c - 0.05, y, MZ + 0.2]], style: { fill: MARKS[k % 3] } });
+        parts.push({ t: "poly", p: [[c - 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.08], [c + 0.05, y, MZ + 0.2], [c - 0.05, y, MZ + 0.2]], style: { fill: MARKS[k % MARKS.length] } });
       }
     } else {
       parts.push(box(at - 0.05, at + 0.05, c - 0.1, c + 0.1, MZ, z1, shown ? [fill[0], fill[2], fill[1]] : [fill[0], fill[2], fill[1]]));
       if (shown) {
         const x = at + 0.051;
-        parts.push({ t: "poly", p: [[x, c - 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.2], [x, c - 0.05, MZ + 0.2]], style: { fill: MARKS[(k + 1) % 3] } });
+        parts.push({ t: "poly", p: [[x, c - 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.08], [x, c + 0.05, MZ + 0.2], [x, c - 0.05, MZ + 0.2]], style: { fill: MARKS[(k + 1) % MARKS.length] } });
       }
     }
   });
@@ -306,6 +348,7 @@ const DISCARDS = [
 
 const MAHJONG_GAME = {
   id: "mahjong",
+  chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a mahjong game in progress on a mat on the room01890 table",
   pieces: [
     { delay: 0, parts: hand("x", -1.15, 7, "-y") },
@@ -316,7 +359,7 @@ const MAHJONG_GAME = {
       delay: 300,
       parts: DISCARDS.flatMap(([x, y], k) => [
         box(x - 0.1, x + 0.1, y - 0.14, y + 0.14, MZ, MZ + 0.08, TILE_FACE.map((c, i) => (i === 0 ? MJ.face : c))),
-        { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % 3] } },
+        { t: "disc", c: [x, y, MZ + 0.08], r: 0.055, style: { fill: MARKS[k % MARKS.length] } },
       ]),
     },
     { delay: 260, parts: wall("y", 1.3, 5, [[4, 1], [3, 1]]) },
@@ -393,6 +436,7 @@ function Trick() {
 
 const CARD_GAME = {
   id: "cards",
+  chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a card game in progress on the room01890 table",
   pieces: [
     { delay: 0, parts: [matArt(fan(135, 52, 180, BACKS))] },
@@ -483,6 +527,7 @@ const CHECKERS_POSITION = [
 
 const CHECKERS_GAME = {
   id: "checkers",
+  chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a checkers game in progress on the room01890 table",
   pieces: [
     CHECKERS_BOARD.piece("#f1ebe2", "#b5aa9b", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
@@ -550,7 +595,7 @@ const COFFEE_TABLE = {
         { t: "art", plane: "top", origin: [0, 0, COFFEE_Z], art: Grain },
       ],
     },
-    { delay: 300, parts: chair({ at: [3, 0], back: "+x" }) },
+    { delay: 300, inward: [-1, 0], parts: chair({ at: [3, 0], back: "+x" }) },
   ],
 };
 
@@ -563,7 +608,7 @@ const COFFEE_CHAT = {
 /* Chess, mid-game, on the coffee table. Pieces are stacks of cylinders; [i, j, kind, side]. */
 const CHESS_BOARD = makeBoard({ h: 0.95, z: COFFEE_Z });
 const CHESS_LIGHT = ["var(--r01-white)", "var(--r01-grey-300)"];
-const CHESS_DARK = ["#6a4428", "#4a2e1a"]; // warm dark brown
+const CHESS_DARK = ["var(--r01-red-deep)", "#6e1414"]; // deep red
 /** [radius, z0, z1] layers, sized for 0.3 squares; scaled to the board. */
 const CHESS_SHAPES = {
   pawn: [[0.1, 0, 0.04], [0.055, 0.04, 0.18], [0.075, 0.18, 0.25]],
@@ -597,11 +642,12 @@ const CHESS_POSITION = [
 
 const CHESS_GAME = {
   id: "chess",
+  chairsIn: CHAIRS_IN, // chairs scoot in to play
   label: "Illustration: a chess game in progress on a round wooden coffee table",
   // Across the board from the other chair (+x): black's side is -x, white's +x.
   seats: { guest: { at: [-3, 0], back: "-x" } },
   pieces: [
-    CHESS_BOARD.piece("var(--r01-white)", "var(--r01-red)", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
+    CHESS_BOARD.piece("var(--r01-white)", "var(--r01-black)", ["var(--r01-grey-600)", "var(--r01-black-mid)", "var(--r01-grey-300)"]),
     ...placePieces(CHESS_POSITION, chessPiece),
   ],
 };
@@ -620,6 +666,7 @@ export const TIMELINE = [
   { scene: TABLE_SCENE, ms: 5000 },
   ...GAMES.map((game, i) => ({ scene: TABLE_SCENE, mat: true, game, gameDelay: i === 0 ? 550 : 0, ms: i === 0 ? 5600 : 4800 })),
   { scene: MEETING, ms: 5400 },
+  { scene: CIRCLE, ms: 5000 },
   ...COFFEE_TABLE_CONTENTS.map((game, i) => ({ scene: COFFEE_TABLE, game, gameDelay: i === 0 ? 800 : 0, ms: i === 0 ? 5800 : 5000 })),
 ];
 
@@ -637,6 +684,39 @@ function artMatrix(plane, [x, y, z], scale = 1) {
 
 function Part({ part }) {
   switch (part.t) {
+    case "rbox": {
+      // A box turned by `a` about its centre: draw the sides facing the viewer, then the top.
+      const [cx, cy] = part.c;
+      const [hu, hv] = part.h;
+      const [z0, z1] = part.z;
+      const cos = Math.cos(part.a);
+      const sin = Math.sin(part.a);
+      const corners = [
+        [hu, -hv],
+        [hu, hv],
+        [-hu, hv],
+        [-hu, -hv],
+      ].map(([u, v]) => [cx + u * cos - v * sin, cy + u * sin + v * cos]);
+      const sides = corners.map((p, i) => {
+        const q = corners[(i + 1) % 4];
+        const n = [q[1] - p[1], p[0] - q[0]]; // outward normal (corners run counter-clockwise)
+        return { p, q, n };
+      });
+      return (
+        <>
+          {sides
+            .filter(({ n }) => n[0] + n[1] > 1e-9)
+            .map(({ p, q, n }, i) => (
+              <polygon
+                key={i}
+                points={points([[...p, z0], [...q, z0], [...q, z1], [...p, z1]])}
+                style={{ fill: n[0] - n[1] > 0 ? part.fill[1] : part.fill[2] }}
+              />
+            ))}
+          <polygon points={points(corners.map((p) => [...p, z1]))} style={{ fill: part.fill[0] }} />
+        </>
+      );
+    }
     case "box": {
       const [x0, x1, y0, y1, z0, z1] = part.b;
       const f = part.fill;
@@ -713,8 +793,26 @@ const Pieces = ({ pieces, offset = 0 }) =>
 /** Where a movable chair sits in `step`: the contents' seat if they declare one, else the scene's. */
 const seatOf = (step, seat) => step.game?.seats?.[seat] ?? step.scene.seats[seat];
 
+/**
+ * Chairs sit out for conversation and slide in toward the table while a game is on: a piece with
+ * `inward` (or a seat) is wrapped in a group shifted by the contents' `chairsIn`, with a CSS
+ * transition (`.r01-slide`), so the chairs scoot when the contents change.
+ */
+function Slide({ inward, by, children }) {
+  const [dx, dy] = [inward[0] * by, inward[1] * by];
+  const x = (dx - dy) * COS30 * S;
+  const y = (dx + dy) * 0.5 * S;
+  return (
+    <g className="r01-slide" style={{ transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)` }}>
+      {children}
+    </g>
+  );
+}
+const INWARD = { "-x": [1, 0], "+x": [-1, 0], "-y": [0, 1], "+y": [0, -1] };
+
 function SceneLayer({ step, next = null, out = false, leaving = null }) {
   const { scene, mat, game, gameDelay = 0 } = step;
+  const by = game?.chairsIn ?? 0;
   return (
     <g className={out ? "r01-scene--out" : undefined}>
       <g className="r01-scene__floor">
@@ -728,8 +826,17 @@ function SceneLayer({ step, next = null, out = false, leaving = null }) {
           const moving = leaving === "game" && next && seatOf(next, piece.seat) !== at;
           return (
             <g key={`${piece.seat}@${at.at}`} className={moving ? "r01-lift" : undefined}>
-              <Pieces pieces={[{ delay: piece.delay, parts: chair(at) }]} />
+              <Slide inward={INWARD[at.back]} by={by}>
+                <Pieces pieces={[{ delay: piece.delay, parts: chair(at) }]} />
+              </Slide>
             </g>
+          );
+        }
+        if (piece.inward) {
+          return (
+            <Slide key={i} inward={piece.inward} by={by}>
+              <Pieces pieces={[piece]} />
+            </Slide>
           );
         }
         return (

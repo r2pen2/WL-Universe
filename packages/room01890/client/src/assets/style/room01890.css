@@ -452,6 +452,10 @@ body {
 .r01-scene--out {
   animation: r01-fade-out 450ms ease-in forwards;
 }
+/* Chairs slide in toward the table when a game starts, and back out after (heroScenes.jsx). */
+.r01-slide {
+  transition: transform 500ms cubic-bezier(0.3, 0, 0.2, 1);
+}
 /* The contents on a table (a game, the coffee cups) lift off before the next ones drop in. */
 .r01-lift {
   animation: r01-lift 450ms ease-in forwards;
@@ -492,6 +496,7 @@ body {
   .r01-scene__fade,
   .r01-scene--out,
   .r01-lift,
+  .r01-slide,
   .r01-steam,
   .r01-drop,
   .r01-scene__floor,
