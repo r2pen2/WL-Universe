@@ -18,7 +18,7 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       traefik.enable: "true"
-      traefik.http.routers.room01890.rule: Host(`room01890.joed.dev`)
+      traefik.http.routers.room01890.rule: Host(`room01890.joed.dev`) || Host(`room01890.com`) || Host(`www.room01890.com`)
       traefik.http.routers.room01890.entrypoints: web
       traefik.http.services.room01890.loadbalancer.server.port: "8080"
 

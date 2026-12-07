@@ -83,7 +83,21 @@ When asked to rebuild an existing site, the first pass should include all of thi
   - No host secrets or files: use what the deployed services expose publicly (e.g. a site's `/wl-config.js`).
   - Anything a test creates carries the run id and is deleted in `after()`, pass or fail.
 
-## 6. General
+## 6. Cloudflare (DNS, tunnel, email forwarding)
+
+- **The token lives only in GitHub.** `CLOUDFLARE_API_TOKEN` is a repository secret; it can't be read locally or
+  through the API. Cloudflare changes run in GitHub Actions, never from a local shell.
+- **A client's own domain:** run the `cloudflare site domain` workflow
+  (`gh workflow run cloudflare-site-domain.yml -f domain=<domain> [-f forward_secret=<SECRET_NAME>]`). It creates
+  the zone (and prints the nameservers to set at the registrar), points `<domain>` and `www` at the glados tunnel,
+  adds the tunnel ingress to Traefik, and optionally sets up Email Routing. It's idempotent: re-run it after the
+  nameservers switch. Script: `scripts/cloudflare/setup-site-domain.mjs`.
+- **Private values** (a client's forwarding address) go in their own repository secret, passed by name with
+  `forward_secret`, never as a workflow input. Logs on this public repo are public.
+- If a step fails for a missing permission, the error names the permission; Joe edits the token in Cloudflare.
+- Also: the site's Traefik `Host()` rule in `deploy/compose/<app>.yml`, and its Firebase Auth authorized domain.
+
+## 7. General
 
 - **Where things go.** Only WL services and sites belong in this repo. Other infrastructure lives in its own repo. Admin access goes through joed.dev SSO.
 - **Privacy.** Don't put clients' private details in this public repo (billing details come from secrets). Contact info that is already published on a client's site is fine.
