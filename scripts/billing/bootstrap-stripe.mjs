@@ -34,6 +34,8 @@ const WEBHOOK_EVENTS = [
   "customer.subscription.deleted",
   "invoice.paid",
   "invoice.payment_failed",
+  // packages/site-billing/lib/autopay.js emails send_invoice invoices when they're finalized.
+  "invoice.finalized",
 ];
 
 const PRODUCT_KIND = "standard-web-hosting";

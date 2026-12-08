@@ -76,14 +76,18 @@ Conflicts (another live subscription also claims the site) show in red. Actions:
 **Start subscription, on confirm** ([`lib/start-subscription.js`](../packages/site-billing/lib/start-subscription.js)):
 1. Finds or creates the customer, then creates the subscription on the shared price with
    `collection_method: send_invoice`, `days_until_due: 7`, metadata `wlSiteId` + `site_ids` (the site and
-   its riders, so it's linked at once), `trial_end` when `subscriptionStartsAt` is more than two days off,
-   and `expand: ["latest_invoice"]`. Idempotency keys (site + email + 10-minute window) make a double
+   its riders, so it's linked at once), `payment_settings.save_default_payment_method: on_subscription`
+   (paying saves the card; see *Save card, then autopay* below), `trial_end` when `subscriptionStartsAt` is
+   more than two days off, and `expand: ["latest_invoice"]`. Idempotency keys (site + email + 10-minute window) make a double
    click one customer and one subscription.
-2. Finalizes the first invoice if it's a draft. It does **not** call Stripe's *send invoice*.
+2. Claims the first invoice id (so the `invoice.finalized` webhook won't email it too), then finalizes it
+   if it's a draft. It does **not** call Stripe's *send invoice*.
 3. Emails the client our own message through site-mail (sender profile `billing`, billing@joed.dev):
    To the client, **Cc joe@joed.dev and billing@joed.dev**, Reply-To joe@joed.dev. The message gives the
-   amount, the due date and the Stripe hosted invoice link to pay, signed by Joe. With a trial (nothing
-   due yet) it's a short "your hosting subscription starts on <date>" email with the same Cc.
+   amount, the due date and the Stripe hosted invoice link to pay, and says plainly that paying saves
+   their card for automatic monthly payments, which they can change or cancel through the Stripe billing
+   portal or by replying. Signed by Joe. With a trial (nothing due yet) it's a short "your hosting
+   subscription starts on <date>" email with the same Cc.
 4. Shows links to the subscription and the invoice in the Stripe Dashboard (with `/test/` for test mode)
    and the client's payment page, and re-reads Stripe so the row shows as linked.
 
@@ -93,8 +97,40 @@ riders and exempt sites. If the email fails after the subscription exists, the p
 payment link so Joe can forward it.
 
 If *Email finalized invoices to customers* is on in Stripe's settings (Settings → Billing → Subscriptions
-and emails), the client also gets Stripe's own invoice email. Later monthly invoices come from Stripe and
-depend on those settings too.
+and emails), the client also gets Stripe's own invoice email. With the autopay below, that setting can be
+off.
+
+### Save card, then autopay ([`lib/autopay.js`](../packages/site-billing/lib/autopay.js))
+
+These apply to send_invoice subscriptions that carry our metadata (`wlSiteId` / `site_ids`). That
+includes older bootstrap-made ones. Both handlers are idempotent across webhook retries, and both do
+nothing in read-only mode.
+
+- **`invoice.paid`** (an amount was actually paid):
+  1. Make sure the subscription has a `default_payment_method`. Stripe sets it when
+     `save_default_payment_method=on_subscription`. If it didn't, take the payment method the invoice was
+     paid with (its PaymentIntent, else its charge), but only if it's a reusable type (card, Link, bank
+     debit) attached to the customer.
+  2. Switch the subscription to `collection_method: charge_automatically`, with an idempotency key per
+     subscription and invoice, so later months charge the card. A retry sees `charge_automatically` and
+     does nothing.
+  3. If there's no reusable method (bank transfer, a one-off payment, marked paid), the subscription stays
+     on send_invoice. It's logged, and Joe gets one email (To joe@joed.dev, Cc billing@): "[Billing] <site>
+     paid but no card saved; next invoice won't auto-charge".
+- **`invoice.finalized`**: for an open invoice with an amount due, on a subscription that is still
+  send_invoice, email the client the hosted invoice link. It uses the Start template, the same Cc and
+  Reply-To, and the subject "invoice for $…". This covers the first real invoice after a trial and each
+  month of a subscription that never got a card.
+  - Invoice ids are claimed in `<state dir>/invoice-emails.json` before sending. The Start flow claims its
+    own first invoice, so one invoice is never emailed twice.
+  - A failed send releases the claim and answers the webhook with 400, so Stripe retries.
+
+Both events must be on the live webhook endpoint. `scripts/billing/bootstrap-stripe.mjs` registers
+`invoice.paid` and `invoice.finalized` (plus the subscription and payment-failed events). The
+site-billing deploy runs bootstrap, and bootstrap adds any missing events to the existing
+`billing.joed.dev/v1/webhooks/stripe` endpoint (unless it already listens to `*`). So the next
+site-billing deploy updates it, with no manual step. Previews have no webhook, so neither handler runs
+there.
 
 The join route (`/join/<site>/<token>`) still works for links already sent, but the page no longer shows
 join links.

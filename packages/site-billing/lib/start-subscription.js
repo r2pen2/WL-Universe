@@ -3,6 +3,7 @@ const directory = require("./stripe-directory");
 const { trialEnd } = require("./join");
 const { sendEmail } = require("./taxReport");
 const { assertWritable } = require("./read-only");
+const invoiceEmails = require("./invoice-emails");
 const logger = require("./logger");
 
 // The admin's "Start subscription": Joe types the client's email, confirms, and this
@@ -11,6 +12,10 @@ const logger = require("./logger");
 //     site_ids / wlSiteId so the site is linked at once (lib/stripe-directory.js),
 //  3. finalizes the first invoice and emails the client OUR message through site-mail (the billing
 //     sender), Cc Joe and billing@, with the Stripe hosted invoice link to pay.
+// Paying that invoice saves the card (payment_settings.save_default_payment_method), and lib/autopay.js
+// switches the subscription to charge_automatically on invoice.paid, so later months charge the card.
+// lib/autopay.js also emails a trial subscription's invoice when it's finalized; invoice ids are claimed
+// in lib/invoice-emails.js so one invoice is never emailed twice.
 // It never calls stripe.invoices.sendInvoice, so Stripe doesn't send its own email as well (unless
 // "Email finalized invoices to customers" is on in the Stripe settings).
 
@@ -43,8 +48,14 @@ function dashboardUrl(kind, id, obj, env = process.env) {
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** The email the client gets. `hostedUrl` is the Stripe page to pay; `trialEnd` = no charge until then. */
-function buildMail({ to, label, host, amountUsd, dueDate, hostedUrl, trialEnd: trialAt }) {
+const AUTOPAY_LINE =
+  "Paying it saves your card, and each month after that is charged to it automatically. To change the card or cancel, use the Stripe billing portal or just reply to this email.";
+
+/**
+ * The email the client gets. `hostedUrl` is the Stripe page to pay; `trialEnd` = no charge until then
+ * (a "starts on" email instead). `first: false` for an invoice after the first one (lib/autopay.js).
+ */
+function buildMail({ to, label, host, amountUsd, dueDate, hostedUrl, trialEnd: trialAt, first = true }) {
   const where = host ? `${label} (${host})` : label;
   let subject;
   let lines;
@@ -55,7 +66,7 @@ function buildMail({ to, label, host, amountUsd, dueDate, hostedUrl, trialEnd: t
       "",
       `Your hosting subscription for ${where} is set up: ${usd(amountUsd)} a month, starting ${dateLabel(trialAt)}. Nothing is due before then.`,
       "",
-      `The first invoice comes by email on ${dateLabel(trialAt)}, due ${DAYS_UNTIL_DUE} days later.`,
+      `On ${dateLabel(trialAt)} I'll email you the first invoice, due ${DAYS_UNTIL_DUE} days later. Paying it saves your card for automatic monthly payments.`,
       "",
       "Questions? Just reply to this email.",
       "",
@@ -67,11 +78,11 @@ function buildMail({ to, label, host, amountUsd, dueDate, hostedUrl, trialEnd: t
     lines = [
       "Hi,",
       "",
-      `Here's the first invoice for hosting ${where}: ${usd(amountUsd)} a month, due ${dueDate ? dateLabel(dueDate) : `in ${DAYS_UNTIL_DUE} days`}.`,
+      `Here's ${first ? "the first" : "the"} invoice for hosting ${where}: ${usd(amountUsd)} a month, due ${dueDate ? dateLabel(dueDate) : `in ${DAYS_UNTIL_DUE} days`}.`,
       "",
       `Pay it here: ${hostedUrl}`,
       "",
-      "It renews monthly, and each month's invoice comes by email. Questions? Just reply to this email.",
+      AUTOPAY_LINE,
       "",
       "Thanks,",
       "Joe",
@@ -132,6 +143,9 @@ async function planStart({ site: siteId, email } = {}, { stripe, now = Date.now(
     collection_method: "send_invoice",
     days_until_due: DAYS_UNTIL_DUE,
     metadata: { [directory.PRIMARY_KEY]: site.id, [directory.SITE_IDS_KEY]: [site.id, ...riders].join(",") },
+    // Paying the first invoice saves the card as the subscription's default (lib/autopay.js then
+    // switches it to charge_automatically).
+    payment_settings: { save_default_payment_method: "on_subscription" },
     ...(end ? { trial_end: end } : {}),
     expand: ["latest_invoice"],
   };
@@ -185,6 +199,9 @@ async function startSubscription(input = {}, { stripe, now = Date.now(), env = p
   );
 
   let invoice = subscription.latest_invoice && typeof subscription.latest_invoice === "object" ? subscription.latest_invoice : null;
+  // Claim the first invoice before finalizing it, so the invoice.finalized webhook (lib/autopay.js)
+  // doesn't email it as well.
+  if (invoice) invoiceEmails.claim(invoice.id, "start");
   if (!plan.trialEnd && invoice && invoice.status === "draft") invoice = await stripe.invoices.finalizeInvoice(invoice.id);
   const hostedUrl = invoice?.hosted_invoice_url || null;
 
@@ -228,4 +245,4 @@ async function startSubscription(input = {}, { stripe, now = Date.now(), env = p
   };
 }
 
-module.exports = { CC, DAYS_UNTIL_DUE, buildMail, dashboardUrl, isTestMode, planStart, startSubscription };
+module.exports = { CC, REPLY_TO, MAIL_SITE, DAYS_UNTIL_DUE, buildMail, dashboardUrl, isTestMode, planStart, startSubscription };

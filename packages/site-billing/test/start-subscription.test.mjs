@@ -151,6 +151,7 @@ test("confirm: send_invoice subscription linked to the site and riders, invoice 
     collection_method: "send_invoice",
     days_until_due: 7,
     metadata: { wlSiteId: "nicole-levin", site_ids: "nicole-levin" },
+    payment_settings: { save_default_payment_method: "on_subscription" },
     expand: ["latest_invoice"],
   });
   assert.match(opts.idempotencyKey, /^wl-admin-start:nicole-levin:nicole@example.com:/);
@@ -165,6 +166,8 @@ test("confirm: send_invoice subscription linked to the site and riders, invoice 
   assert.equal(body.cc, "joe@joed.dev,billing@joed.dev");
   assert.match(body.text, /Pay it here: https:\/\/invoice\.stripe\.com\/i\/pay/);
   assert.match(body.html, /<a href="https:\/\/invoice\.stripe\.com\/i\/pay">/);
+  assert.match(body.text, /Paying it saves your card, and each month after that is charged to it automatically/);
+  assert.equal(require("../lib/invoice-emails.js").claim("in_1", "webhook"), false, "the Start flow claimed its invoice, so the webhook won't email it");
 
   assert.equal(r.mailed, true);
   assert.equal(r.subscription.dashboardUrl, `https://dashboard.stripe.com/subscriptions/${r.subscription.id}`);

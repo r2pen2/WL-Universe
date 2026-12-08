@@ -8,6 +8,7 @@ const { applyStripeStatus, readState, writeState } = require("./entitlement");
 const { enforceAll } = require("./enforcer");
 const { getStripe } = require("./stripe-client");
 const logger = require("./logger");
+const autopay = require("./autopay");
 
 // A shared-plan customer/subscription (e.g. one family paying for several
 // sites) resolves to more than one catalog site — always returns an array,
@@ -77,6 +78,7 @@ async function refreshDirectory(type) {
 
 async function handleStripeEvent(event) {
   const type = event.type;
+  await autopay.handleEvent(event); // invoice.paid -> autopay; invoice.finalized -> email (lib/autopay.js)
   let sites = [];
   let stripeStatus = null;
 
