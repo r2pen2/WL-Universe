@@ -29,7 +29,8 @@ services:
       traefik.http.middlewares.site-billing-no-identity.headers.customrequestheaders.X-Auth-Request-Email: ""
       # /admin (packages/site-billing/lib/admin.js) behind the joed.dev SSO (r2pen2/it). It can move
       # clients between Stripe customers and start subscriptions, so it must never be routed without
-      # sso@file. The app also checks X-Auth-Request-Email against SITE_BILLING_ADMIN_EMAILS.
+      # sso@file. Lumos (r2pen2/it, app "billing") decides who gets through; the app only requires the
+      # X-Auth-Request-Email the SSO sets.
       traefik.http.routers.site-billing-admin.rule: Host(`billing.joed.dev`) && PathPrefix(`/admin`)
       traefik.http.routers.site-billing-admin.entrypoints: web
       traefik.http.routers.site-billing-admin.priority: "100"

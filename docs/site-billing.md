@@ -72,13 +72,13 @@ before doing it (the API returns a plan unless the request has `confirm: true`).
 Auth: the `site-billing-admin` Traefik router (`Host(billing.joed.dev) &&
 PathPrefix(/admin)`) carries `sso@file` (r2pen2/it); `/join`, `/paused`, the
 webhook and the Bearer `/v1/*` API stay on the public router, which strips
-`X-Auth-Request-Email`. The app only serves the exact `/admin` path and allows
-only the `X-Auth-Request-Email` values in `SITE_BILLING_ADMIN_EMAILS` (the
-`SITE_BILLING_ADMIN_EMAILS` GitHub variable, written into `site-billing.env` by
-the deploy; unset = admin off). Refusals are 404, never 401/403, because the
-SSO chain turns those into a sign-in redirect loop. POSTs must be JSON with an
-`Origin` matching the host (CSRF). The person also needs billing.joed.dev in
-their access.joed.dev apps.
+`X-Auth-Request-Email`. **Who may open it is Lumos**: the `billing` app in
+r2pen2/it `lumos/lumos.json` (or the admin tab on access.joed.dev; Lumos admins
+get every app). sso@file asks access.joed.dev on every request, so the app keeps
+no email list of its own; it only serves the exact `/admin` path and requires
+the `X-Auth-Request-Email` the SSO sets. Refusals are 404, never 401/403,
+because the SSO chain turns those into a sign-in redirect loop. POSTs must be
+JSON with an `Origin` matching the host (CSRF).
 
 ## Which sites are hooked up
 

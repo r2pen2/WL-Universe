@@ -285,24 +285,6 @@ jobs:
           sudo mv "$ENV.new" "$ENV"
           echo "Mail settings written to $ENV"
 
-      # billing.joed.dev/admin (packages/site-billing/lib/admin.js) only lets in the signed-in emails in
-      # the SITE_BILLING_ADMIN_EMAILS repository variable (comma-separated), on top of the SSO. Merged into
-      # site-billing.env, other lines kept; unset = the admin page answers "not configured".
-      - name: Admin env for site-billing
-        if: matrix.app == 'site-billing'
-        env:
-          SITE_BILLING_ADMIN_EMAILS: ${{ vars.SITE_BILLING_ADMIN_EMAILS }}
-        run: |
-          set -euo pipefail
-          ENV=/opt/services/data/app-env/site-billing.env
-          sudo test -f "$ENV" || { echo "::warning::$ENV missing; skipping admin emails"; exit 0; }
-          [ -n "$SITE_BILLING_ADMIN_EMAILS" ] || echo "::warning::SITE_BILLING_ADMIN_EMAILS variable is not set; billing.joed.dev/admin is off"
-          { sudo grep -vE '^SITE_BILLING_ADMIN_EMAILS=' "$ENV" || true
-            printf 'SITE_BILLING_ADMIN_EMAILS=%s\n' "$SITE_BILLING_ADMIN_EMAILS"
-          } | sudo sh -c "umask 077; cat > '$ENV.new'"
-          sudo mv "$ENV.new" "$ENV"
-          echo "Admin emails written to $ENV"
-
       # site-mail's "support" sender (support@joed.dev, Gmail SMTP), used for client change-request
       # emails from wl-auth. The app password is the SITE_SUPPORT_PASS secret; user and From are
       # repository variables. Merged into site-mail.env (other lines kept, values never printed); a

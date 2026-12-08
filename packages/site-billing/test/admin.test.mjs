@@ -362,18 +362,16 @@ async function withServer(fn) {
   }
 }
 
-test("admin auth: refuses a missing header, a wrong email, an unconfigured list, and other casings of /admin", async () => {
+test("admin auth: needs the SSO identity header (Lumos decides who), and only the exact /admin path", async () => {
   fresh();
-  process.env.SITE_BILLING_ADMIN_EMAILS = "Joe@Example.com, other@example.com";
   await withServer(async (base) => {
     const get = (p, headers = {}) => fetch(`${base}${p}`, { headers });
     let res = await get("/admin/api/sites");
     assert.equal(res.status, 404);
     assert.match((await res.json()).error, /Not signed in/);
 
-    res = await get("/admin/api/sites", { "X-Auth-Request-Email": "mallory@example.com" });
+    res = await get("/admin/api/sites", { "X-Auth-Request-Email": "not-an-email" });
     assert.equal(res.status, 404, "never 401/403: the SSO chain would turn those into a sign-in loop");
-    assert.match((await res.json()).error, /isn't a billing admin/);
 
     res = await get("/ADMIN/api/sites", { "X-Auth-Request-Email": "joe@example.com" });
     assert.equal(res.status, 404, "only the exact /admin path, which Traefik routes through the SSO");
@@ -389,38 +387,28 @@ test("admin auth: refuses a missing header, a wrong email, an unconfigured list,
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-security-policy"), /frame-ancestors 'none'/);
     assert.match(await res.text(), /Billing admin/);
-
-    delete process.env.SITE_BILLING_ADMIN_EMAILS;
-    res = await get("/admin/api/sites", { "X-Auth-Request-Email": "joe@example.com" });
-    assert.equal(res.status, 404);
-    assert.match((await res.json()).error, /isn't configured/);
   });
 });
 
 test("admin POSTs need JSON from the same origin", async () => {
   fresh();
-  process.env.SITE_BILLING_ADMIN_EMAILS = "joe@example.com";
-  try {
-    await withServer(async (base, stripe) => {
-      const host = new URL(base).host;
-      const post = (headers, body = JSON.stringify({ site: "nicole-levin" })) =>
-        fetch(`${base}/admin/api/portal-session`, { method: "POST", headers: { "X-Auth-Request-Email": "joe@example.com", ...headers }, body });
+  await withServer(async (base, stripe) => {
+    const host = new URL(base).host;
+    const post = (headers, body = JSON.stringify({ site: "nicole-levin" })) =>
+      fetch(`${base}/admin/api/portal-session`, { method: "POST", headers: { "X-Auth-Request-Email": "joe@example.com", ...headers }, body });
 
-      assert.equal((await post({ "Content-Type": "application/json", Origin: "https://evil.example" })).status, 400);
-      assert.equal((await post({ "Content-Type": "application/json" })).status, 400, "no Origin, no Sec-Fetch-Site");
-      assert.equal((await post({ "Content-Type": "application/x-www-form-urlencoded", Origin: `http://${host}` }, "site=nicole-levin")).status, 415);
-      assert.equal(stripe.calls.length, 0);
+    assert.equal((await post({ "Content-Type": "application/json", Origin: "https://evil.example" })).status, 400);
+    assert.equal((await post({ "Content-Type": "application/json" })).status, 400, "no Origin, no Sec-Fetch-Site");
+    assert.equal((await post({ "Content-Type": "application/x-www-form-urlencoded", Origin: `http://${host}` }, "site=nicole-levin")).status, 415);
+    assert.equal(stripe.calls.length, 0);
 
-      const ok = await post({ "Content-Type": "application/json", Origin: `http://${host}` });
-      assert.equal(ok.status, 200);
-      assert.equal((await ok.json()).url, "https://billing.stripe.com/p/session/x");
-      const [, params] = stripe.calls.find(([name]) => name === "billingPortal.sessions.create");
-      assert.deepEqual(params, { customer: "cus_SECRETnl", return_url: "https://billing.joed.dev/admin" });
+    const ok = await post({ "Content-Type": "application/json", Origin: `http://${host}` });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).url, "https://billing.stripe.com/p/session/x");
+    const [, params] = stripe.calls.find(([name]) => name === "billingPortal.sessions.create");
+    assert.deepEqual(params, { customer: "cus_SECRETnl", return_url: "https://billing.joed.dev/admin" });
 
-      const viaFetchMeta = await post({ "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" });
-      assert.equal(viaFetchMeta.status, 200);
-    });
-  } finally {
-    delete process.env.SITE_BILLING_ADMIN_EMAILS;
-  }
+    const viaFetchMeta = await post({ "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" });
+    assert.equal(viaFetchMeta.status, 200);
+  });
 });
