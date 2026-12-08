@@ -220,6 +220,7 @@ async function planInvoice({ site: siteId } = {}, { stripe, now = Date.now() }) 
   await refresh(stripe);
   const site = catalog.getSite(siteId);
   const label = site.label || site.id;
+  if (site.exempt) throw fail(409, `${label} is billing exempt; it doesn't get invoiced.`);
   if (!site.stripeCustomerId) throw fail(409, `${label} has no billing customer yet. Assign an email first.`);
   const price = catalog.sharedPriceId();
   if (!price) throw fail(503, "The shared hosting price isn't configured yet (catalog product.stripePriceId).");

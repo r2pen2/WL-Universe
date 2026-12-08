@@ -294,13 +294,14 @@ test("send invoice: subscriptionStartsAt becomes the trial end; riders go in the
   assert.ok(!stripe.calls.some(([name]) => name === "invoices.sendInvoice"));
 });
 
-test("send invoice refuses an existing subscription, riders, and sites without a customer", async () => {
+test("send invoice refuses an existing subscription, riders, exempt sites and sites without a customer", async () => {
   fresh();
   const stripe = fakeStripe({
     customers: [
       cust("cus_A", "nicole@example.com", "nicole-levin"),
       cust("cus_B", "bbm@example.com", "boston-mixtape"),
-      cust("cus_C", "noemail@example.com", "talk-about-dreams", { email: null }),
+      cust("cus_C", "noemail@example.com", "beyond-the-bell", { email: null }),
+      cust("cus_D", "dreams@example.com", "talk-about-dreams"),
     ],
     subscriptions: [
       sub("sub_A", "cus_A", "past_due"),
@@ -323,7 +324,8 @@ test("send invoice refuses an existing subscription, riders, and sites without a
   assert.equal(rider.statusCode, 409);
   assert.match(rider.message, /billed with a-new-day-coaching/);
   assert.equal((await err("you-can-do-it-gardening")).statusCode, 409, "no customer yet");
-  assert.match((await err("talk-about-dreams")).message, /has no email/);
+  assert.match((await err("beyond-the-bell")).message, /has no email/);
+  assert.match((await err("talk-about-dreams")).message, /billing exempt/);
   assert.equal(stripe.calls.filter(([name]) => name === "subscriptions.create").length, 0);
   assert.equal(await err("boston-mixtape"), null);
 });

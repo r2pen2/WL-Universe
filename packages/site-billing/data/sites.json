@@ -46,7 +46,7 @@
       "label": "Talk About Dreams",
       "hosts": ["talkaboutdreams.com", "www.talkaboutdreams.com"],
       "billingRequired": false,
-      "exempt": false,
+      "exempt": true,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
     },
