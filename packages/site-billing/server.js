@@ -6,8 +6,7 @@ const dotenv = require("dotenv");
 const rateLimit = require("express-rate-limit");
 
 const { requireApiKey } = require("./lib/auth");
-const { listSites, policy, loadCatalog, refreshFromStripe } = require("./lib/catalog");
-const { getStripe } = require("./lib/stripe-client");
+const { listSites, policy, loadCatalog } = require("./lib/catalog");
 const { statusSummary } = require("./lib/entitlement");
 const { constructEvent, handleStripeEvent, applyStatusForSite } = require("./lib/webhooks");
 const { createPortalSession, createSubscription } = require("./lib/portal");
@@ -16,6 +15,8 @@ const { attachJoinRoutes } = require("./lib/join");
 const { attachAdminRoutes } = require("./lib/admin");
 const { enforceAll } = require("./lib/enforcer");
 const taxReport = require("./lib/taxReport");
+const notices = require("./lib/notices");
+const { attachCardRoutes } = require("./lib/card-link");
 const logger = require("./lib/logger");
 const { isReadOnly, MESSAGE: READ_ONLY_MESSAGE } = require("./lib/read-only");
 
@@ -66,6 +67,8 @@ const opsLimiter = rateLimit({
 
 // Public, permanent client sign-up links (lib/join.js).
 attachJoinRoutes(app);
+// Permanent "update your card" links in late-payment emails (lib/card-link.js).
+attachCardRoutes(app);
 
 // billing.joed.dev/admin, behind the joed.dev SSO (lib/admin.js, lib/admin-auth.js).
 const adminLimiter = rateLimit({
@@ -168,6 +171,22 @@ app.post("/v1/tax-report", opsLimiter, requireApiKey, async (req, res) => {
   }
 });
 
+/**
+ * Late-payment notices (lib/notices.js): what the scheduled check would send now, or at body.at (an ISO
+ * time, to look ahead). Never sends or records anything.
+ */
+app.post("/v1/notices", opsLimiter, requireApiKey, async (req, res) => {
+  try {
+    const at = (req.body || {}).at;
+    const now = at ? new Date(at) : new Date();
+    if (Number.isNaN(now.getTime())) throw new Error("'at' must be an ISO date/time");
+    const result = await notices.checkNotices({ now, dryRun: true });
+    return res.status(200).json({ ...result, at: now.toISOString() });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
 /** Test/ops helper: set Stripe-like status without a live webhook. */
 app.post("/v1/debug/set-status", opsLimiter, requireApiKey, (req, res) => {
   if (process.env.SITE_BILLING_ALLOW_DEBUG !== "true") {
@@ -215,16 +234,22 @@ function startBackgroundJobs() {
   }, ENFORCE_MS).unref?.();
 
   if (process.env.STRIPE_SECRET_KEY) {
-    // Read which subscription pays for which site at startup; reconcile refreshes them again every RECONCILE_MS.
-    refreshFromStripe(getStripe()).catch((error) => {
-      logger.error("stripe_directory_refresh_failed", { error: error.message });
-    });
-
-    setInterval(() => {
-      reconcileFromStripe().catch((error) => {
-        logger.error("reconcile_tick_failed", { error: error.message });
-      });
-    }, RECONCILE_MS).unref?.();
+    // Reconcile at startup and every RECONCILE_MS: re-read which subscription pays for which site
+    // (site_ids) and subscription statuses, enforce, then send any late-payment notices that are due (lib/notices.js). Notices only
+    // follow a reconcile, so they act on statuses just read from Stripe; a site whose status couldn't be
+    // read this round is left for the next one.
+    const reconcileTick = () =>
+      reconcileFromStripe()
+        .then((result) => {
+          if (!result || !result.ok) return null;
+          const failed = (result.results || []).filter((r) => r.error).map((r) => r.id);
+          return notices.checkNotices({ skipSites: failed });
+        })
+        .catch((error) => {
+          logger.error("reconcile_tick_failed", { error: error.message });
+        });
+    reconcileTick();
+    setInterval(reconcileTick, RECONCILE_MS).unref?.();
 
     // Monthly "set aside for taxes" email; sends once, early in the month (lib/taxReport.js).
     const taxTick = () =>

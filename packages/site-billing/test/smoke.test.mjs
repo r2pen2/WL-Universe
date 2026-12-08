@@ -72,15 +72,16 @@ test("catalog loads billable + exempt sites", async () => {
     assert.equal(catalog.product.name, "Standard web hosting");
     const btb = catalog.sites.find((s) => s.id === "beyond-the-bell");
     assert.ok(btb);
-    // Not live yet — Joe wants to review the platform and prep client comms
-    // before switching billingRequired on for anyone.
-    assert.equal(btb.billingRequired, false);
+    // Enforcement is on for every client site (late-payment emails: lib/notices.js).
+    assert.equal(btb.billingRequired, true);
     assert.equal(btb.stripePriceId, undefined);
-    assert.equal(
-      catalog.sites.find((s) => s.id === "nicole-levin").billingRequired,
-      false,
-    );
-    assert.ok(catalog.sites.find((s) => s.id === "joe-dobbelaar").exempt);
+    for (const site of catalog.sites) {
+      if (["joe-dobbelaar", "wl-admin-portal", "talk-about-dreams"].includes(site.id)) {
+        assert.equal(site.exempt, true, `${site.id} is exempt`);
+      } else {
+        assert.equal(site.billingRequired, true, `${site.id} is enforced`);
+      }
+    }
   });
 });
 

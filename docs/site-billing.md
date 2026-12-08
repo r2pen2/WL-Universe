@@ -216,8 +216,11 @@ There's no webhook on previews; the page re-reads Stripe after each action and o
 app (hosts ready for Traefik blocks). Enforcement only runs when
 `billingRequired: true` **and** Stripe ids are filled.
 
-Right now no site has `billingRequired: true`: nobody is paused until clients
-get late-payment warning emails.
+Every client site has `billingRequired: true`, except the exempt ones
+(`joe-dobbelaar`, `wl-admin-portal`, `talk-about-dreams`) and riders
+(`a-new-day-coaching-crm` follows `a-new-day-coaching`). A site whose client
+hasn't signed up yet (no subscription) stays up and gets no emails: see
+[No subscription](#no-subscription-never-paused).
 
 ## Shared product
 
@@ -263,21 +266,74 @@ They attach to the same Price.
 | POST | `/v1/subscribe` | Create customer + subscription (metadata `wlSiteId` + `site_ids`) |
 | POST | `/v1/reconcile` | Re-read subscriptions and their `site_ids`, pull live subscription statuses |
 | POST | `/v1/enforce` | Recompute grace/blocks + rewrite Traefik file |
+| POST | `/v1/notices` | Preview the late-payment emails that are due now (or at body `at`, an ISO time). Sends and records nothing |
 | POST | `/v1/webhooks/stripe` | Stripe webhooks (signature verified) |
 
 ## Enforcement policy
 
 From catalog defaults (`graceDays: 7`, `hardStopAfterDays: 14`):
 
-1. Payment fails → `grace` (site stays up).
+1. Payment fails (`invoice.payment_failed` on the subscription's invoice, or the
+   subscription turns `past_due` / `unpaid` / `paused`) → `grace` (site stays up).
 2. After grace → `soft_blocked` (Traefik serves `/paused` for that Host).
 3. After hard-stop window → `suspended` (`composeDesired: stopped`).
 4. Host cron runs `enforce-compose.mjs` every 5 minutes to
    `docker compose stop|start`.
 5. `invoice.paid` / subscription `active` → clear blocks and start compose.
 
-Unconfigured billable sites (no Stripe subscription id yet) stay **active** so
-deploy does not brick production before retainers are wired.
+### No subscription: never paused
+
+A billable site is only paused for a late payment on a subscription it has.
+These all leave it **active** with no emails:
+
+- no subscription yet (the client hasn't used their join link, or has a Stripe
+  customer but nothing else; reconcile skips it),
+- a one-off invoice with no subscription failing (the webhook ignores it),
+- a subscription whose first payment never went through (`incomplete`,
+  `incomplete_expired`),
+- a `canceled` subscription with no late payment in progress (the client
+  cancelled, or one left over from before enforcement). Check the admin page
+  for these; nothing chases them automatically. If Stripe cancels a subscription
+  *during* a late-payment incident, the timers keep running.
+
+## Late-payment emails
+
+[`lib/notices.js`](../packages/site-billing/lib/notices.js). After every
+reconcile (at startup and hourly) site-billing checks each billable site's
+timers and sends what's due, through site-mail. Client mail comes from the
+`support` sender (falls back to `billing` while that profile isn't set up),
+replies go to `joe@joed.dev`, and `joedobbelaar@gmail.com` is cc'd. Every email
+has a permanent **update your card** link, `billing.joed.dev/card/<site>/<token>`
+([`lib/card-link.js`](../packages/site-billing/lib/card-link.js)): the token is
+an HMAC of the site id (like join links), and each click opens a fresh Stripe
+Customer Portal session (or a new sign-up, if the subscription has ended).
+
+Timeline, from the moment the payment fails (day 0):
+
+| When | Client gets | Joe gets |
+|------|-------------|----------|
+| Day 0 (next hourly check) | "Your hosting payment for X didn't go through": the pause date and the card link | (cc) |
+| Day 5 (2 days before the pause) | "Reminder: X will be paused on <date>" | (cc) + "[Billing] X will be paused on <date>" with the client's email and the stop date |
+| Day 7: paused | "X is paused": visitors see a paused page; it comes back by itself once the payment goes through | (cc) + "[Billing] X paused" |
+| Day 14 | (nothing new; the container is stopped) | |
+| Payment clears | "Thanks, X is all set" (only if one of the above went out) | (cc) |
+
+All plain and short, signed "Joe". Rules:
+
+- **Once each per incident.** What was sent is kept in `state.json`
+  (`sites[id].notices`), marked before the email goes out, so a restart never
+  resends. A failed send is unmarked and tried again next hour. A notice that
+  comes due late is not sent stale: if the first check is already past day 5,
+  the day-0 email (which has the pause date) stands in for the reminder; if the
+  site is already paused, only the paused email goes. A new failure after a
+  recovery is a new incident and starts from day 0.
+- **Who.** Only sites with `billingRequired`, not `exempt`, not `billedWith`
+  another site. Riders are named in their parent's email. Sites on one Stripe
+  customer get one email between them. The client's address is the Stripe
+  customer's email.
+- **Off switches.** `SITE_BILLING_READ_ONLY=true` (PR previews) and
+  `BILLING_NOTICES_ENABLED=false` send nothing and record nothing. A site whose
+  Stripe status couldn't be read in that reconcile waits for the next one.
 
 ## Secrets (glados)
 

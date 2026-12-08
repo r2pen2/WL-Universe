@@ -8,14 +8,14 @@
     "stripeProductId": null,
     "stripePriceId": null
   },
-  "notes": "One shared Stripe product for all clients. Change product.monthlyRetainerUsd and redeploy to reprice everyone. Only beyond-the-bell has billingRequired=true. A site with billedWith shares that site's payment (Stripe customer, subscription, billingRequired, exempt) instead of having its own: a-new-day-coaching-crm is billed with a-new-day-coaching. Client billing details (stripeCustomerId, subscriptionStartsAt) are private: the deploy merges them in on glados from the SITE_BILLING_CLIENTS_JSON secret (scripts/billing/merge-private-clients.mjs). Clients sign up at their billing.joed.dev/join link. billingRequired stays false (no pausing) until clients get late-payment warning emails.",
+  "notes": "One shared Stripe product for all clients. Change product.monthlyRetainerUsd and redeploy to reprice everyone. Every client site has billingRequired=true: a failed payment starts 7 days of grace (with late-payment emails to the client, lib/notices.js), then the site is paused, and after 14 days its container is stopped. joe-dobbelaar, wl-admin-portal and talk-about-dreams are exempt. A site with billingRequired but no subscription yet (the client hasn't signed up) stays active and gets no emails. A site with billedWith shares that site's payment (Stripe customer, subscription, billingRequired, exempt) instead of having its own: a-new-day-coaching-crm is billed with a-new-day-coaching and is named in its emails. Client billing details (stripeCustomerId, subscriptionStartsAt) are private: the deploy merges them in on glados from the SITE_BILLING_CLIENTS_JSON secret (scripts/billing/merge-private-clients.mjs). Clients sign up at their billing.joed.dev/join link.",
   "sites": [
     {
       "id": "nicole-levin",
       "composeApp": "nicole-levin",
       "label": "Nicole Levin",
       "hosts": ["nicolelevin.org", "www.nicolelevin.org"],
-      "billingRequired": false,
+      "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
@@ -25,7 +25,7 @@
       "composeApp": "beyond-the-bell",
       "label": "Beyond the Bell",
       "hosts": ["beyondthebelleducation.com", "www.beyondthebelleducation.com"],
-      "billingRequired": false,
+      "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
@@ -35,7 +35,7 @@
       "composeApp": "you-can-do-it-gardening",
       "label": "You Can Do It Gardening",
       "hosts": ["youcandoitgardening.com", "www.youcandoitgardening.com"],
-      "billingRequired": false,
+      "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
@@ -66,7 +66,7 @@
         "berachorchestra.com",
         "www.berachorchestra.com"
       ],
-      "billingRequired": false,
+      "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
@@ -76,7 +76,7 @@
       "composeApp": "a-new-day-coaching",
       "label": "A New Day Coaching (marketing)",
       "hosts": ["anewdaycoaching.com", "www.anewdaycoaching.com"],
-      "billingRequired": false,
+      "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null

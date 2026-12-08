@@ -25,12 +25,16 @@ function resolveSitesFromSubscription(subscription) {
   return getSitesByCustomerId(customerId);
 }
 
+const idOf = (ref) => (typeof ref === "string" ? ref : ref?.id || null);
+
+/** The subscription an invoice bills (older API versions: invoice.subscription; newer: invoice.parent). */
+function invoiceSubscriptionId(invoice) {
+  return idOf(invoice?.subscription) || idOf(invoice?.parent?.subscription_details?.subscription) || null;
+}
+
 function resolveSitesFromInvoice(invoice) {
   if (!invoice) return [];
-  const subId =
-    typeof invoice.subscription === "string"
-      ? invoice.subscription
-      : invoice.subscription?.id;
+  const subId = invoiceSubscriptionId(invoice);
   if (subId) {
     const bySub = getSitesBySubscriptionId(subId);
     if (bySub.length) return bySub;
@@ -110,10 +114,7 @@ async function handleStripeEvent(event) {
       sites = resolveSitesFromInvoice(invoice);
       if (sites.length) {
         // Prefer live subscription status when available
-        const subId =
-          typeof invoice.subscription === "string"
-            ? invoice.subscription
-            : invoice.subscription?.id;
+        const subId = invoiceSubscriptionId(invoice);
         if (subId && process.env.STRIPE_SECRET_KEY) {
           try {
             const sub = await getStripe().subscriptions.retrieve(subId);
@@ -130,6 +131,12 @@ async function handleStripeEvent(event) {
     }
     case "invoice.payment_failed": {
       const invoice = event.data.object;
+      // Only a hosting subscription's invoice can put a site into grace. A one-off invoice on a customer
+      // who hasn't signed up (no subscription) must never start the pause timer.
+      if (!invoiceSubscriptionId(invoice) && !String(invoice.billing_reason || "").startsWith("subscription")) {
+        logger.info("stripe_event_ignored", { type, reason: "invoice has no subscription", objectId: invoice.id });
+        return { ok: true, ignored: true, type };
+      }
       sites = resolveSitesFromInvoice(invoice);
       stripeStatus = "past_due";
       break;
