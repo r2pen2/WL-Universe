@@ -19,6 +19,43 @@ export function eventStatus(event) {
   return EVENT_STATUSES.includes(status) ? status : "open";
 }
 
+/** Kinds of event (WL-38). Anything else (or nothing) counts as "event". */
+export const EVENT_KINDS = ["event", "lesson", "tournament"];
+
+/** Lesson levels, easiest first (WL-38). */
+export const LESSON_LEVELS = ["beginner", "intermediate", "advanced"];
+
+/** @returns {"event"|"lesson"|"tournament"} */
+export function eventKind(event) {
+  const kind = String(event?.kind || "").trim().toLowerCase();
+  return EVENT_KINDS.includes(kind) ? kind : "event";
+}
+
+/** A lesson's level, or null (not a lesson, or no known level). @returns {"beginner"|"intermediate"|"advanced"|null} */
+export function eventLevel(event) {
+  if (eventKind(event) !== "lesson") return null;
+  const level = String(event?.level || "").trim().toLowerCase();
+  return LESSON_LEVELS.includes(level) ? level : null;
+}
+
+/** "Beginner", "Intermediate", "Advanced" (or "" for none). */
+export function levelLabel(level) {
+  return level ? level.charAt(0).toUpperCase() + level.slice(1) : "";
+}
+
+/** The levels the given events' lessons have, easiest first. */
+export function levelsIn(events) {
+  const found = new Set((events || []).map(eventLevel).filter(Boolean));
+  return LESSON_LEVELS.filter((l) => found.has(l));
+}
+
+/** Events at one level (lessons only); every event for an empty or unknown level. */
+export function filterByLevel(events, level) {
+  const wanted = String(level || "").toLowerCase();
+  if (!LESSON_LEVELS.includes(wanted)) return events || [];
+  return (events || []).filter((e) => eventLevel(e) === wanted);
+}
+
 /** Parses a stored datetime-local value. @returns {Date|null} */
 export function parseEventTime(value) {
   if (!value) return null;

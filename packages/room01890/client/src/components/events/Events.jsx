@@ -10,9 +10,12 @@ import { CmsManager, cmsAssetUrl } from "../../libraries/Web-Legos/api/cms.ts";
 import {
   canRegister,
   eventDateParts,
+  eventKind,
+  eventLevel,
   eventStatus,
   formatEventWhen,
   isOnSale,
+  levelLabel,
   splitEvents,
 } from "../../libraries/Web-Legos/api/events.js";
 import { ModelEditModal } from "../../libraries/Web-Legos/components/Modals.jsx";
@@ -49,8 +52,9 @@ export function useEvents() {
 }
 
 /**
- * One ModelEditModal per page, plus openers for "New event" and "Edit". A new event starts with the
- * storefront's default lesson capacity (WL-40, R5.1).
+ * One ModelEditModal per page, plus openers for "New event" and "Edit". A new event starts as a
+ * beginner lesson (WL-38: lessons are what Heidi runs; no tournaments yet) with the storefront's
+ * default lesson capacity (WL-40, R5.1). Kind and level are fields in the same editor.
  */
 export function useEventEditor() {
   const [open, setOpen] = useState(false);
@@ -61,6 +65,8 @@ export function useEventEditor() {
   const openNew = useCallback(() => {
     const event = new WLEvent();
     event.numbers.capacity = defaultCapacity;
+    event.shortStrings.kind = "lesson";
+    event.shortStrings.level = "beginner";
     setModel(event);
     setOpen(true);
   }, [defaultCapacity]);
@@ -79,6 +85,54 @@ export function EventStatusBadge({ event }) {
   if (status === "open") return null;
   const label = { draft: "Draft (only admins see this)", closed: "Registration closed", cancelled: "Cancelled" }[status];
   return <span className={`r01-evbadge r01-evbadge--${status}`}>{label}</span>;
+}
+
+/** "Lesson · Beginner" / "Tournament" (WL-38); nothing for a plain event. */
+export function EventKindBadge({ event }) {
+  const kind = eventKind(event);
+  if (kind === "event") return null;
+  const level = eventLevel(event);
+  return (
+    <span className={`r01-evbadge r01-evbadge--kind${level ? ` r01-evbadge--${level}` : ""}`}>
+      {kind === "lesson" ? "Lesson" : "Tournament"}
+      {level ? ` · ${levelLabel(level)}` : ""}
+    </span>
+  );
+}
+
+/**
+ * Level filter for /events (WL-38): "All levels" plus each level the upcoming lessons have. Hidden
+ * when there are no lessons with a level.
+ */
+export function LevelFilter({ levels, value, onChange }) {
+  if (!levels.length) return null;
+  const options = [["", "All levels"], ...levels.map((l) => [l, levelLabel(l)])];
+  return (
+    <div className="r01-evfilter" role="group" aria-label="Filter lessons by level">
+      {options.map(([level, label]) => (
+        <button
+          key={level || "all"}
+          type="button"
+          className={`r01-evfilter__chip${value === level ? " r01-evfilter__chip--on" : ""}`}
+          aria-pressed={value === level}
+          onClick={() => onChange(level)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Admin-only link to the event's roster and check-in (WL-29). */
+export function RosterLink({ event }) {
+  const { events: isAdmin } = useEditPermissions();
+  if (!isAdmin) return null;
+  return (
+    <Link to={`/admin/events/${event.id}/roster`} className="r01-button r01-button--paper r01-evedit">
+      Roster
+    </Link>
+  );
 }
 
 /** The "Register" link, when the event is open and has one. */
@@ -148,6 +202,7 @@ export function EventCard({ event, onEdit, past = false }) {
       )}
       <div className="r01-evcard__body">
         <EventStatusBadge event={event} />
+        <EventKindBadge event={event} />
         <h3 className="r01-evcard__title">
           <Link to={`/events/${event.id}`}>{title}</Link>
         </h3>
@@ -168,6 +223,7 @@ export function EventCard({ event, onEdit, past = false }) {
             Details
           </Link>
           <EditEventButton event={event} onEdit={onEdit} />
+          <RosterLink event={event} />
         </div>
       </div>
     </article>

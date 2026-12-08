@@ -26,6 +26,10 @@ Specs: [WL-28](../../docs/specs/WL-28-event-checkout/requirements.md),
 | `POST /v1/bookings` | public, 20/IP/15 min | body `{ site, offeringId, start, minutes?, name, email, message?, returnOrigin? }` → `{ confirmed: true, bookingId }` (free) or `{ url, bookingId }` (Checkout); 400, 404, 409 (time no longer open, `reason`), 429 (2 open bookings per email), 503 |
 | `GET /v1/bookings/:site` | site admin | upcoming bookings, soonest first |
 | `POST /v1/bookings/:site/:id/cancel` | site admin | cancels and frees the time (refunds stay in Stripe) |
+| `GET /v1/events/:site/:eventId/roster` | site admin | roster (WL-29): `{ event, registrations: [{ id, name, email, quantity, status, paidAt, amountTotal, amountRefunded, checkedIn, ... }], counts: { capacity, paid, held, left, checkedIn, refunded, cancelled } (spots), policy }`; expired holds left out |
+| `POST /v1/events/:site/:eventId/registrations/:id/check-in` | site admin | body `{ checkedIn: boolean }` → `{ registration }`; paid registrations only (409) |
+| `POST /v1/events/:site/:eventId/registrations/:id/cancel` | site admin | body `{ refund: boolean }` (WL-30): frees the spots; with `refund`, a full refund on the connected account first (idempotency key per registration) → `{ registration, refundId }`; 409 for an open checkout, 503 `stripe-error` when Stripe refuses |
+| `POST /v1/events/:site/:eventId/refund-all` | site admin | refunds every paid registration of a **cancelled** event (409 `not-cancelled` otherwise) → `{ refunded, failed: [{ id, name, error }] }` |
 | `POST /v1/webhooks/stripe` | Stripe | the **Connected accounts** webhook, raw body, signature checked |
 | `POST /v1/connect/:site/onboarding-link` | operator key | Stripe-hosted onboarding link; body `{ "createAccount": true }` creates the account first if the site has none |
 | `GET /v1/connect/:site/status` | operator key | `{ connected, chargesEnabled, payoutsEnabled, detailsSubmitted, currentlyDue, ... }` |
@@ -44,7 +48,7 @@ uses its own copies.
 |---|---|
 | `storefrontSettings-<siteKey>/storefront` | the WLStorefrontSettings record (WL-40), read only: the policy goes in the confirmation email when it's set |
 | `events-<siteKey>` | the WLEvent, read only (`ticketPrice` in USD, `capacity`, `startsAt`, `status`) |
-| `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired`, `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `confirmationSentAt` |
+| `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired`, then `paid` → `refunded` / `cancelled` (WL-30; both free the spots, and `cancelled` → `refunded` stays free), `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `checkedInAt`, `confirmationSentAt`; after a refund or cancel `refundId`, `amountRefunded` (cents), `refundedAt`, `refundSource` (`admin` / `stripe`), `cancelledAt`, `cancelledBy` |
 | `eventCounters-<siteKey>/<eventId>` | `{ held, paid }`: a hold is a transaction on this one document |
 | `stripeEvents-<siteKey>/<evt id>` | Stripe events already handled (idempotency) |
 | `offerings-<siteKey>`, `siteContacts-<siteKey>` | read only: the WLOffering (price, unit, length, `usesRoom`, `active`); Heidi's address (first "form messages go to", else first email) and the room's address |
@@ -63,6 +67,13 @@ Booking rules (web-legos `api/booking.js`, shared with the site): starts on a 30
 hours (WL-40), at least 2 hours and at most 60 days ahead. Events and every booking block the time (one room,
 one Heidi). Length is the offering's default, or the visitor's pick in half-hour steps when it's priced per hour.
 Price: per booking, or per hour × hours, from the stored offering.
+
+Refunds (WL-30): a refund from the roster is a full refund of the direct charge on the site's connected
+account. A refund Heidi makes in her own Stripe dashboard arrives as `charge.refunded` on the Connect webhook:
+a full refund marks the registration `refunded` and frees its spots (or cancels a booking and frees its time);
+a partial one only records `amountRefunded`. Cancelling an event doesn't refund anyone by itself; the roster's
+"Refund everyone" does, once the event's status is `cancelled`. The storefront's refund policy (WL-40) is shown
+on the roster as a reminder and never blocks an admin.
 
 ## Configuration
 

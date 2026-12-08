@@ -7,7 +7,11 @@ const { stripeEventsCollection } = require("./collections");
 const { settleInTransaction } = require("./holds");
 const { sendConfirmationOnce, sendBookingConfirmationOnce } = require("./confirm");
 const { settleBookingInTransaction } = require("./bookings");
+const { handleChargeRefunded } = require("./roster");
 const logger = require("./logger");
+
+/** Refunds made in Stripe (WL-30): the registration or booking is marked refunded. */
+const REFUND_EVENTS = new Set(["charge.refunded"]);
 
 /** Event types handled, and what each does to the registration. */
 const OUTCOMES = {
@@ -39,6 +43,7 @@ function paymentIntentId(session) {
  * Returns a summary; throws only when the confirmation email fails (so Stripe retries it).
  */
 async function handleConnectEvent(event, { env = process.env, fetchImpl, now = Date.now(), dbFor = getDbForSite } = {}) {
+  if (REFUND_EVENTS.has(event.type)) return handleChargeRefunded(event, { env, now, dbFor });
   const outcome = OUTCOMES[event.type];
   if (!outcome) {
     logger.info("stripe_event_ignored", { type: event.type, id: event.id });
@@ -122,4 +127,4 @@ async function handleConnectEvent(event, { env = process.env, fetchImpl, now = D
   };
 }
 
-module.exports = { OUTCOMES, constructEvent, handleConnectEvent };
+module.exports = { OUTCOMES, REFUND_EVENTS, constructEvent, handleConnectEvent };
