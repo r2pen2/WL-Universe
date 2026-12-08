@@ -48,10 +48,9 @@ admin action.
 **Fallback.** A site that no subscription names still uses the `stripeCustomerId` (and
 `subscriptionStartsAt`) that the deploy merges into the live catalog from the `SITE_BILLING_CLIENTS_JSON`
 secret ([`merge-private-clients.mjs`](../scripts/billing/merge-private-clients.mjs)). Its subscription is
-that customer's best one: live before ending before ended, then on the shared price, then newest. The join
-link also needs that customer id. The admin's *Link catalog customers' subscriptions* button turns the
-fallback into metadata once (below). After that the secret is only needed for sites that haven't signed up
-yet (join links need a customer).
+that customer's best one: live before ending before ended, then on the shared price, then newest. Its email
+prefills *Start subscription*, and join links already sent need that customer id. The admin's *Link catalog
+customers' subscriptions* button turns the fallback into metadata once (below).
 
 ## Admin page: `billing.joed.dev/admin`
 
@@ -61,7 +60,7 @@ Behind the joed.dev SSO. One table of every site. Its Billing column shows the s
 - **exempt** (`exempt: true`, e.g. `talk-about-dreams`): no link action, but *Unlink* if one is linked anyway;
 - **rider of X** (`billedWith`): follows X's subscription;
 - **not linked**: only the catalog fallback names a customer (and that customer's subscription, if any);
-- **not signed up**: nothing yet. Send the join link.
+- **not signed up**: nothing yet. Use *Start subscription*.
 
 Conflicts (another live subscription also claims the site) show in red. Actions:
 
@@ -69,14 +68,40 @@ Conflicts (another live subscription also claims the site) show in red. Actions:
 |--------|--------------|
 | Link subscription | Opens a picker of every Stripe subscription in the directory: customer name/email, status, amount/interval, current period end, and the sites it already names. Picking one adds the site **and its riders** to that subscription's `site_ids` (merged with the sites already there) and sets `wlSiteId` if it had none. It also removes them from every other live subscription's metadata. Nothing is cancelled. If the old subscription then pays for nothing, a warning says to cancel it in Stripe. Not for riders or exempt sites, or ended subscriptions. |
 | Unlink | Removes the site and its riders from every live subscription's `site_ids` (and `wlSiteId`). The subscription itself isn't changed or cancelled. |
-| Copy join link | The site's permanent `/join/<site>/<token>` link (how a client who hasn't signed up does). |
+| Start subscription | For a site that isn't a rider, isn't exempt and has no live linked subscription. Joe types the client's email (prefilled from the fallback customer). The server answers with a plan: the Stripe customer it will use (an existing one with that email, preferring the fallback customer, or a new one named after the site), the price, `days_until_due` 7, any trial end from `subscriptionStartsAt`, and the **exact email** (To, Cc, Reply-To, subject, body). The page shows it; *Start subscription and send the invoice* confirms. Details below. |
 | Open portal | A Stripe Customer Portal session for the site's customer. |
 | Reconcile now | `reconcileFromStripe()`: re-reads subscriptions and statuses. |
 | Link catalog customers' subscriptions | The backfill: for each site whose fallback customer (SITE_BILLING_CLIENTS_JSON) has **exactly one** live subscription that names no site yet, adds the site (and riders) to its `site_ids`. Lists what it would do, and what it skips and why (no live subscription / several / already names other sites), then asks. |
 
+**Start subscription, on confirm** ([`lib/start-subscription.js`](../packages/site-billing/lib/start-subscription.js)):
+1. Finds or creates the customer, then creates the subscription on the shared price with
+   `collection_method: send_invoice`, `days_until_due: 7`, metadata `wlSiteId` + `site_ids` (the site and
+   its riders, so it's linked at once), `trial_end` when `subscriptionStartsAt` is more than two days off,
+   and `expand: ["latest_invoice"]`. Idempotency keys (site + email + 10-minute window) make a double
+   click one customer and one subscription.
+2. Finalizes the first invoice if it's a draft. It does **not** call Stripe's *send invoice*.
+3. Emails the client our own message through site-mail (sender profile `billing`, billing@joed.dev):
+   To the client, **Cc joe@joed.dev and billing@joed.dev**, Reply-To joe@joed.dev. The message gives the
+   amount, the due date and the Stripe hosted invoice link to pay, signed by Joe. With a trial (nothing
+   due yet) it's a short "your hosting subscription starts on <date>" email with the same Cc.
+4. Shows links to the subscription and the invoice in the Stripe Dashboard (with `/test/` for test mode)
+   and the client's payment page, and re-reads Stripe so the row shows as linked.
+
+It refuses in read-only mode (409), when site-mail isn't configured (`SITE_MAIL_API_KEY`; refused at the
+plan step, before anything is created), when the site already has a live linked subscription, and for
+riders and exempt sites. If the email fails after the subscription exists, the page says so and gives the
+payment link so Joe can forward it.
+
+If *Email finalized invoices to customers* is on in Stripe's settings (Settings → Billing → Subscriptions
+and emails), the client also gets Stripe's own invoice email. Later monthly invoices come from Stripe and
+depend on those settings too.
+
+The join route (`/join/<site>/<token>`) still works for links already sent, but the page no longer shows
+join links.
+
 Anything that writes to Stripe shows what it will change and asks first (the API returns a plan unless
 the request has `confirm: true`). Routes: `GET /admin/api/sites` (rows + picker list),
-`POST /admin/api/link {site, subscription}`, `/unlink {site}`, `/backfill`, `/portal-session {site}`,
+`POST /admin/api/start {site, email}`, `/link {site, subscription}`, `/unlink {site}`, `/backfill`, `/portal-session {site}`,
 `/reconcile`.
 
 Auth: the `site-billing-admin` Traefik router (`Host(billing.joed.dev) &&
@@ -94,10 +119,10 @@ JSON with an `Origin` matching the host (CSRF).
 
 Read-only mode only reads Stripe. It's for showing real data where nothing may change:
 
-- `/admin/api/link`, `/unlink`, `/backfill` and `/portal-session` answer **409** "read-only preview".
+- `/admin/api/start`, `/link`, `/unlink`, `/backfill` and `/portal-session` answer **409** "read-only preview".
   The page shows a banner and disables those buttons. Reading the table and *Reconcile now* still work
   (reconcile only reads Stripe and updates this service's own state).
-- Join links still render, but `/join/...` refuses (409) instead of opening Checkout.
+- `/join/...` (links already sent) refuses (409) instead of opening Checkout.
 - `POST /v1/subscribe` refuses, and `POST /v1/tax-report` refuses `send: true`.
 - The scheduled monthly tax email doesn't send.
 - Enforcement doesn't write Traefik blocks.
@@ -120,8 +145,10 @@ The preview `pr-<n>-site-billing.joed.dev/admin` is behind the same SSO.
    never printed; left unset if it's missing). It's written root-only to the PR's state volume
    `/opt/services/data/app-assets/qa/pr-<n>/site-billing/sites.json`, and `SITE_BILLING_CATALOG_PATH`
    points at it inside the container (`/opt/services/data/app-assets/site-billing/sites.json`).
-3. The PR env file sets `SITE_BILLING_READ_ONLY=true` (above). Join links on the preview point at the
-   preview, use the QA API key, and refuse. Copy real links from billing.joed.dev.
+3. The PR env file sets `SITE_BILLING_READ_ONLY=true` (above).
+
+In test mode, *Start subscription* needs `SITE_MAIL_API_KEY` in the preview's env. Without it, it refuses
+at the plan step, so a preview never emails anyone.
 
 **Restricted key permissions** (Stripe Dashboard → Developers → API keys → *Create restricted key*,
 live mode). Set everything to **None** except:
@@ -134,7 +161,7 @@ live mode). Set everything to **None** except:
 | Prices | **Read** | the subscription items' prices (amount/interval) |
 | Products | **Read** | the price's product |
 
-Checkout Sessions: **None** (join links are off in read-only mode). Customer portal: **None** (Stripe's
+Checkout Sessions: **None** (`/join` is off in read-only mode). Customer portal: **None** (Stripe's
 portal permission only matters for creating sessions, which is a write; the button is off). Payouts:
 **None** (the tax email is off). Webhook endpoints and everything else: **None**. Store the key as the
 GitHub secret `SITE_BILLING_QA_STRIPE_READ_KEY`. The step only passes it (and `SITE_BILLING_CLIENTS_JSON`)
@@ -175,8 +202,8 @@ Go-live is automated on deploy once a real Stripe key is in the env file:
      (send_invoice), and webhook `https://billing.joed.dev/v1/webhooks/stripe`
    - Writes shared `prod_` / `price_` plus per-site `cus_` / `sub_` into the live catalog
    - Generates `SITE_BILLING_API_KEY` and `STRIPE_WEBHOOK_SECRET` if they are still stubs
-3. Send the client their join link from `billing.joed.dev/admin` (Checkout creates the subscription
-   with `site_ids`), or *Link subscription* if they already pay on an existing one.
+3. On `billing.joed.dev/admin`, *Start subscription* with the client's email (it emails them the first
+   invoice, Cc you), or *Link subscription* if they already pay on an existing one.
 
 Manual equivalent:
 

@@ -15,10 +15,12 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-function say(text, isError = false) {
-  $("message").textContent = text || "";
+function say(text, isError = false, ...nodes) {
+  $("message").replaceChildren(text || "", ...nodes);
   $("message").className = isError ? "error" : "";
 }
+
+const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
 
 async function api(path, body) {
   const res = await fetch(`/admin/api/${path}`, body === undefined
@@ -54,7 +56,8 @@ async function act(fn) {
   setButtons(true);
   try {
     const message = await fn();
-    if (message) say(message);
+    if (Array.isArray(message)) say(...message);
+    else if (message) say(message);
     await load();
   } catch (error) {
     say(error.message, true);
@@ -99,11 +102,11 @@ function billingCell(s) {
         el("div", {}, s.customer.email || s.customer.id, el("span", { class: "muted" }, " (catalog customer)")),
         s.subscription
           ? el("div", { class: "muted" }, `its subscription: ${s.subscription.id} (${s.subscription.status}${s.subscription.amount ? `, ${s.subscription.amount}` : ""})`)
-          : el("div", { class: "muted" }, "no subscription yet: send the join link"),
+          : el("div", { class: "muted" }, "no subscription yet: start one"),
         s.startsAt ? el("div", { class: "muted" }, `no charge before ${s.startsAt.slice(0, 10)}`) : null, conflicts);
     default:
       return el("div", {}, el("span", { class: "pill bad" }, "not signed up"),
-        el("div", { class: "muted" }, s.joinUrl ? "send the join link" : "no join link (SITE_BILLING_API_KEY not set)"), conflicts);
+        el("div", { class: "muted" }, "start a subscription: it emails the client the first invoice"), conflicts);
   }
 }
 
@@ -126,7 +129,7 @@ function row(s) {
     el("td", {}, el("div", { class: "actions" },
       canLink ? el("button", { type: "button", "data-write": true, onclick: () => pick(s) }, s.linked ? "Change subscription" : "Link subscription") : null,
       canUnlink ? el("button", { type: "button", "data-write": true, onclick: () => unlink(s) }, "Unlink") : null,
-      own && !s.exempt && s.joinUrl ? el("button", { type: "button", onclick: () => copyJoin(s) }, "Copy join link") : null,
+      s.canStart ? el("button", { type: "button", "data-write": true, onclick: () => start(s) }, "Start subscription") : null,
       own && s.customer ? el("button", { type: "button", "data-write": true, onclick: () => portal(s) }, "Open portal") : null)));
 }
 
@@ -140,7 +143,7 @@ async function load() {
   ].filter(Boolean).join(" · ");
   $("banner").className = data.readOnly ? "show" : "";
   $("banner").textContent = data.readOnly
-    ? "Read-only preview: real Stripe data through a read-only key. Linking, unlinking, the backfill, the portal and join links are off; nothing here can change Stripe."
+    ? "Read-only preview: real Stripe data through a read-only key. Starting, linking, unlinking, the backfill and the portal are off; nothing here can change Stripe."
     : "";
   $("sites").replaceChildren(...data.sites.map(row));
   setButtons(false);
@@ -192,13 +195,56 @@ function unlink(site) {
   });
 }
 
-async function copyJoin(site) {
-  try {
-    await navigator.clipboard.writeText(site.joinUrl);
-    say(`Copied ${site.label}'s join link: ${site.joinUrl}`);
-  } catch {
-    window.prompt("Copy the join link:", site.joinUrl);
-  }
+/** Start subscription: email -> server plan (customer, price, the exact email) -> confirm -> result links. */
+function start(site) {
+  const dialog = $("start");
+  let body = null;
+  $("start-title").textContent = `Start a subscription for ${site.label}${site.riders.length ? ` (with ${site.riders.join(", ")})` : ""}`;
+  $("start-email").value = site.customer?.email || "";
+  $("start-plan").replaceChildren();
+  $("start-confirm").hidden = true;
+  $("start-email").oninput = () => {
+    $("start-plan").replaceChildren();
+    $("start-confirm").hidden = true;
+  };
+  $("start-preview").onclick = async () => {
+    body = { site: site.id, email: $("start-email").value.trim() };
+    $("start-preview").disabled = true;
+    try {
+      const { plan } = await api("start", body);
+      $("start-plan").replaceChildren(
+        el("p", {}, plan.summary),
+        el("dl", {},
+          el("dt", {}, "To"), el("dd", {}, plan.mail.to),
+          el("dt", {}, "Cc"), el("dd", {}, plan.mail.cc),
+          el("dt", {}, "Reply-To"), el("dd", {}, plan.mail.replyTo),
+          el("dt", {}, "Subject"), el("dd", {}, plan.mail.subject)),
+        el("pre", {}, plan.mail.text));
+      $("start-confirm").hidden = false;
+    } catch (error) {
+      $("start-plan").replaceChildren(el("p", { class: "bad" }, error.message));
+    } finally {
+      $("start-preview").disabled = false;
+    }
+  };
+  $("start-confirm").onclick = () => {
+    dialog.close();
+    act(async () => {
+      const r = await api("start", { ...body, confirm: true });
+      const links = [
+        link(r.subscription.dashboardUrl, "Subscription in Stripe"),
+        r.invoice ? link(r.invoice.dashboardUrl, "Invoice in Stripe") : null,
+        r.invoice?.hostedUrl ? link(r.invoice.hostedUrl, "Client's payment page") : null,
+      ].filter(Boolean);
+      const text = r.mailError
+        ? `${site.label}: subscription ${r.subscription.id} started, but: ${r.mailError}
+`
+        : `${site.label}: subscription ${r.subscription.id} started. Emailed ${r.mail.to} (Cc ${r.mail.cc}).
+`;
+      return [text, Boolean(r.mailError), ...links];
+    });
+  };
+  dialog.showModal();
 }
 
 function portal(site) {

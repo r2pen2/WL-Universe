@@ -4,7 +4,7 @@ const express = require("express");
 const catalog = require("./catalog");
 const directory = require("./stripe-directory");
 const { readState } = require("./entitlement");
-const { joinUrl } = require("./join");
+const { startSubscription } = require("./start-subscription");
 const { createPortalSession } = require("./portal");
 const { reconcileFromStripe } = require("./reconcile");
 const { getStripe } = require("./stripe-client");
@@ -26,14 +26,6 @@ function fail(statusCode, message) {
 
 function publicUrl() {
   return (process.env.SITE_BILLING_PUBLIC_URL || "https://billing.joed.dev").replace(/\/$/, "");
-}
-
-function safeJoinUrl(siteId) {
-  try {
-    return joinUrl(siteId);
-  } catch {
-    return null;
-  }
 }
 
 function money(sub) {
@@ -91,7 +83,8 @@ const subLabel = (s) => `${s.id} (${s.customer.name ? `${s.customer.name} ` : ""
 /**
  * The admin table: catalog + Stripe directory + entitlement state. Reads caches only. `state` says what
  * the row is: "linked" (a subscription's site_ids names it), "exempt", "rider" (billed with another site),
- * "fallback" (only a customer id from SITE_BILLING_CLIENTS_JSON) or "not_signed_up".
+ * "fallback" (only a customer id from SITE_BILLING_CLIENTS_JSON) or "not_signed_up". `canStart`: the
+ * "Start subscription" action applies (own, not exempt, no live linked subscription).
  */
 function siteRows() {
   const dir = directory.snapshot();
@@ -121,6 +114,7 @@ function siteRows() {
       exempt: Boolean(site.exempt),
       billingSource: site.billingSource || null,
       linked: Boolean(linkedId),
+      canStart: !site.billedWith && !site.exempt && !(linkedId && site.stripeSubscriptionId),
       customer: customerId ? dir.customers[customerId] || { id: customerId, email: null, name: null } : null,
       subscription,
       conflicts: (entry?.conflicts || []).map((id) => describeSubscription(dir, dir.subscriptions[id])).filter(Boolean),
@@ -130,7 +124,6 @@ function siteRows() {
       softBlocked: Boolean(st.softBlocked),
       composeDesired: st.composeDesired || null,
       pastDueSince: st.pastDueSince || null,
-      joinUrl: site.billedWith ? null : safeJoinUrl(site.id),
     };
   });
 }
@@ -151,6 +144,7 @@ function overview(adminEmail) {
     readOnly: isReadOnly(),
     stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
     stripeMode: stripeMode(),
+    mailConfigured: Boolean(process.env.SITE_MAIL_API_KEY),
     priceConfigured: Boolean(catalog.sharedPriceId()),
     product: catalog.loadCatalog().product,
     directoryRefreshedAt: dir.refreshedAt,
@@ -359,7 +353,7 @@ function attachAdminRoutes(app, deps = {}) {
         throw fail(503, error.message);
       }
     }
-    return { stripe, now: deps.now ? deps.now() : Date.now() };
+    return { stripe, now: deps.now ? deps.now() : Date.now(), ...(deps.env ? { env: deps.env } : {}), ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}) };
   };
   const run = (fn) => async (req, res) => {
     try {
@@ -389,6 +383,7 @@ function attachAdminRoutes(app, deps = {}) {
       return overview(req.adminEmail);
     }),
   );
+  router.post("/api/start", requireSameOrigin, writable, run((req) => startSubscription(req.body, ctx())));
   router.post("/api/link", requireSameOrigin, writable, run((req) => linkSubscription(req.body, ctx())));
   router.post("/api/unlink", requireSameOrigin, writable, run((req) => unlinkSubscription(req.body, ctx())));
   router.post("/api/backfill", requireSameOrigin, writable, run((req) => backfill(req.body, ctx())));

@@ -473,7 +473,10 @@ test("admin auth: needs the SSO identity header (Lumos decides who), and only th
     assert.equal(body.readOnly, false);
     assert.ok(Array.isArray(body.subscriptions));
     assert.equal(body.sites.find((s) => s.id === "a-new-day-coaching-crm").state, "rider");
-    assert.match(body.sites.find((s) => s.id === "nicole-levin").joinUrl, /\/join\/nicole-levin\/[0-9a-f]{32}$/);
+    assert.equal(body.sites.find((s) => s.id === "nicole-levin").joinUrl, undefined, "no join links on the page any more");
+    assert.equal(body.sites.find((s) => s.id === "nicole-levin").canStart, true);
+    assert.equal(body.sites.find((s) => s.id === "talk-about-dreams").canStart, false, "exempt");
+    assert.equal(body.sites.find((s) => s.id === "a-new-day-coaching-crm").canStart, false, "rider");
 
     for (const gone of ["/admin/api/send-invoice", "/admin/api/assign-email"]) {
       res = await fetch(`${base}${gone}`, { method: "POST", headers: { "X-Auth-Request-Email": "joe@example.com", "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" }, body: "{}" });
@@ -485,7 +488,7 @@ test("admin auth: needs the SSO identity header (Lumos decides who), and only th
     assert.match(res.headers.get("content-security-policy"), /frame-ancestors 'none'/);
     const html = await res.text();
     assert.match(html, /Billing admin/);
-    assert.doesNotMatch(html, /Send invoice|Assign email/);
+    assert.doesNotMatch(html, /Assign email|Copy join link/);
   });
 });
 
@@ -519,6 +522,7 @@ test("read-only over HTTP: every write route answers 409 'read-only preview'; re
     await withServer(async (base, stripe) => {
       const headers = { "X-Auth-Request-Email": "joe@example.com", "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" };
       for (const [route, body] of [
+        ["start", { site: "nicole-levin", email: "nicole@example.com", confirm: true }],
         ["link", { site: "nicole-levin", subscription: "sub_A" }],
         ["unlink", { site: "nicole-levin", confirm: true }],
         ["backfill", { confirm: true }],
@@ -534,7 +538,6 @@ test("read-only over HTTP: every write route answers 409 'read-only preview'; re
 
       const page = await (await fetch(`${base}/admin/api/sites`, { headers })).json();
       assert.equal(page.readOnly, true);
-      assert.match(page.sites.find((s) => s.id === "nicole-levin").joinUrl, /\/join\/nicole-levin\//, "join links still render");
 
       const rec = await fetch(`${base}/admin/api/reconcile`, { method: "POST", headers, body: "{}" });
       assert.equal(rec.status, 200);
