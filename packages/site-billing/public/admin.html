@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Billing admin</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --ok: #1a7f37; --warn: #b35900; --bad: #c62828; }
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; line-height: 1.4; }
+  header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: baseline; }
+  h1 { font-size: 1.3rem; margin: 0 1rem 0 0; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .9rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: .45rem .5rem; text-align: left; vertical-align: top; }
+  th { font-weight: 600; white-space: nowrap; }
+  td.hosts { max-width: 16rem; }
+  .pill { display: inline-block; padding: 0 .45rem; border-radius: 1rem; border: 1px solid currentColor; font-size: .8rem; white-space: nowrap; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+  button { font: inherit; font-size: .85rem; padding: .2rem .55rem; cursor: pointer; }
+  button[disabled] { cursor: default; opacity: .5; }
+  #message { margin-top: 1rem; white-space: pre-wrap; }
+  #message.error { color: var(--bad); }
+  dialog { max-width: 30rem; }
+  dialog label { display: block; margin: .6rem 0 .2rem; }
+  dialog input { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; }
+  dialog menu { display: flex; justify-content: flex-end; gap: .5rem; padding: 0; margin: 1rem 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Billing admin</h1>
+  <span class="muted" id="who"></span>
+  <span class="muted" id="refreshed"></span>
+  <button id="reconcile" type="button">Reconcile now</button>
+  <button id="backfill" type="button">Tag catalog customers in Stripe</button>
+</header>
+<div id="message" role="status"></div>
+<table>
+  <thead>
+    <tr>
+      <th>Site</th>
+      <th>Hosts</th>
+      <th>Billing email</th>
+      <th>Subscription</th>
+      <th>Entitlement</th>
+      <th>Billing</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody id="sites"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+</table>
+<p class="muted">
+  Which Stripe customer pays for a site is the customer's <code>wl_site</code> metadata (comma-separated site ids).
+  "catalog" means the site isn't tagged in Stripe yet and comes from the deployed catalog (SITE_BILLING_CLIENTS_JSON).
+</p>
+
+<dialog id="assign">
+  <form method="dialog" id="assign-form">
+    <strong id="assign-title">Assign billing email</strong>
+    <label for="assign-email">Billing email</label>
+    <input id="assign-email" type="email" required autocomplete="off">
+    <label for="assign-starts">No charge before (optional, YYYY-MM-DD)</label>
+    <input id="assign-starts" type="text" placeholder="keep current" autocomplete="off">
+    <menu>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" id="assign-ok">Continue</button>
+    </menu>
+  </form>
+</dialog>
+
+<script src="/admin/admin.js"></script>
+</body>
+</html>

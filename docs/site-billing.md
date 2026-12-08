@@ -13,8 +13,72 @@ Public host: **`billing.joed.dev`**
 - Compose: [`deploy/compose/site-billing.yml`](../deploy/compose/site-billing.yml)
 - Host compose agent: [`scripts/billing/enforce-compose.mjs`](../scripts/billing/enforce-compose.mjs)
 
-Stripe owns payment UX (Customer Portal). This service owns app ↔ customer
-mapping and shutoff.
+Stripe owns payment UX (Customer Portal) and is the record of which customer
+pays for which site. This service reads that mapping and owns shutoff.
+
+## Who pays for which site (Stripe metadata)
+
+Each Stripe customer that pays for hosting carries metadata **`wl_site`**: a
+comma-separated list of catalog site ids, e.g. `nicole-levin` or
+`boston-mixtape,talk-about-dreams`. One key per customer, so it reads (and can
+be edited by hand) in the Stripe Dashboard. Optional **`wl_starts_at`**
+(`2027-10-01`) on the same customer means "no charge before this date": join
+links and the admin's *Send invoice* turn it into a trial end.
+
+- A customer's current subscription (live, not ending, on the shared price)
+  covers every site in its `wl_site`, as before for a shared/family plan.
+- Sites with `billedWith` are never tagged: they ride on their parent's
+  customer and subscription (`a-new-day-coaching-crm` with `a-new-day-coaching`).
+- A site tagged on two customers goes to the one with a live subscription,
+  then the newest; the admin page flags the other one.
+
+[`lib/stripe-directory.js`](../packages/site-billing/lib/stripe-directory.js)
+caches the tags and subscriptions in memory and in
+`<SITE_BILLING_STATE_DIR>/stripe-directory.json`, and
+[`lib/catalog.js`](../packages/site-billing/lib/catalog.js) lays them over the
+catalog, so join links, the portal, webhooks, reconcile and enforcement all
+see Stripe's answer. It's refreshed at startup, on every reconcile (hourly and
+`POST /v1/reconcile`), on `customer.*` and `customer.subscription.*` webhooks
+(bootstrap adds the `customer.*` events to the existing webhook endpoint) and
+after every admin action.
+
+**Fallback.** A site no customer is tagged with still uses the
+`stripeCustomerId` / `subscriptionStartsAt` that the deploy merges into the live
+catalog from the `SITE_BILLING_CLIENTS_JSON` secret
+([`merge-private-clients.mjs`](../scripts/billing/merge-private-clients.mjs)).
+The admin's *Tag catalog customers in Stripe* button writes `wl_site` (and
+`wl_starts_at`) onto those customers once; after that the tags win and the
+secret is only a seed. Once every client is tagged (the button says "Nothing to
+do") the secret can be emptied or deleted.
+
+## Admin page: `billing.joed.dev/admin`
+
+Behind the joed.dev SSO. One table of every site: label, hosts, billing email
+(and whether it comes from a Stripe tag or the catalog fallback), subscription
+status, entitlement/enforcement state, billedWith, enforced/exempt. Actions:
+
+| Action | What it does |
+|--------|--------------|
+| Assign email | Finds the Stripe customer with that email (or creates one named after the site), adds the site to its `wl_site`, removes the site from any other customer's `wl_site`. Optional "no charge before" date → `wl_starts_at`. Doesn't cancel the old customer's subscription; it warns instead. |
+| Send invoice | Starts a subscription on the shared price with `collection_method: send_invoice`, `days_until_due: 7`, `trial_end` from `subscriptionStartsAt` (as join links do), and has Stripe email the first invoice. Refuses billedWith sites, sites without a customer/email, and customers that already have a live subscription. |
+| Copy join link | The site's permanent `/join/<site>/<token>` link. |
+| Open portal | A Stripe Customer Portal session for the site's customer. |
+| Reconcile now | `reconcileFromStripe()`: re-reads tags and subscription statuses. |
+| Tag catalog customers in Stripe | The one-off backfill above. |
+
+Anything that writes to Stripe shows what it will create or change and asks
+before doing it (the API returns a plan unless the request has `confirm: true`).
+
+Auth: the `site-billing-admin` Traefik router (`Host(billing.joed.dev) &&
+PathPrefix(/admin)`) carries `sso@file` (r2pen2/it); `/join`, `/paused`, the
+webhook and the Bearer `/v1/*` API stay on the public router, which strips
+`X-Auth-Request-Email`. The app only serves the exact `/admin` path and allows
+only the `X-Auth-Request-Email` values in `SITE_BILLING_ADMIN_EMAILS` (the
+`SITE_BILLING_ADMIN_EMAILS` GitHub variable, written into `site-billing.env` by
+the deploy; unset = admin off). Refusals are 404, never 401/403, because the
+SSO chain turns those into a sign-in redirect loop. POSTs must be JSON with an
+`Origin` matching the host (CSRF). The person also needs billing.joed.dev in
+their access.joed.dev apps.
 
 ## Which sites are hooked up
 
@@ -22,8 +86,8 @@ mapping and shutoff.
 app (hosts ready for Traefik blocks). Enforcement only runs when
 `billingRequired: true` **and** Stripe ids are filled.
 
-Right now only **`beyond-the-bell`** has `billingRequired: true`. Other clients
-stay online until you flip the flag and subscribe them to the shared product.
+Right now no site has `billingRequired: true`: nobody is paused until clients
+get late-payment warning emails.
 
 ## Shared product
 
@@ -44,8 +108,8 @@ Go-live is automated on deploy once a real Stripe key is in the env file:
      (send_invoice), and webhook `https://billing.joed.dev/v1/webhooks/stripe`
    - Writes shared `prod_` / `price_` plus per-site `cus_` / `sub_` into the live catalog
    - Generates `SITE_BILLING_API_KEY` and `STRIPE_WEBHOOK_SECRET` if they are still stubs
-3. Send the client a portal link via `POST /v1/portal-session`
-   `{ "site": "beyond-the-bell" }`.
+3. Set the client's billing email on `billing.joed.dev/admin`, then either send
+   them their join link or *Send invoice*.
 
 Manual equivalent:
 
@@ -66,8 +130,8 @@ They attach to the same Price.
 |--------|------|---------|
 | GET | `/v1/status` | Per-site entitlement |
 | POST | `/v1/portal-session` | Stripe Customer Portal URL |
-| POST | `/v1/subscribe` | Create customer + subscription ids |
-| POST | `/v1/reconcile` | Pull live Stripe subscription statuses |
+| POST | `/v1/subscribe` | Create customer (tagged `wl_site`) + subscription |
+| POST | `/v1/reconcile` | Re-read `wl_site` tags, pull live subscription statuses |
 | POST | `/v1/enforce` | Recompute grace/blocks + rewrite Traefik file |
 | POST | `/v1/webhooks/stripe` | Stripe webhooks (signature verified) |
 

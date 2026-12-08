@@ -6,12 +6,14 @@ const dotenv = require("dotenv");
 const rateLimit = require("express-rate-limit");
 
 const { requireApiKey } = require("./lib/auth");
-const { listSites, policy, loadCatalog } = require("./lib/catalog");
+const { listSites, policy, loadCatalog, refreshFromStripe } = require("./lib/catalog");
+const { getStripe } = require("./lib/stripe-client");
 const { statusSummary } = require("./lib/entitlement");
 const { constructEvent, handleStripeEvent, applyStatusForSite } = require("./lib/webhooks");
 const { createPortalSession, createSubscription } = require("./lib/portal");
 const { reconcileFromStripe } = require("./lib/reconcile");
 const { attachJoinRoutes } = require("./lib/join");
+const { attachAdminRoutes } = require("./lib/admin");
 const { enforceAll } = require("./lib/enforcer");
 const taxReport = require("./lib/taxReport");
 const logger = require("./lib/logger");
@@ -26,7 +28,9 @@ const ENFORCE_MS =
 
 const app = express();
 app.set("trust proxy", 1);
-app.use(cors());
+// Open CORS for the ops API, but never for the SSO-protected admin (lib/admin-auth.js).
+const openCors = cors();
+app.use((req, res, next) => (/^\/admin(\/|$)/i.test(req.path) ? next() : openCors(req, res, next)));
 
 // Stripe webhooks need the raw body for signature verification.
 app.post(
@@ -61,6 +65,17 @@ const opsLimiter = rateLimit({
 
 // Public, permanent client sign-up links (lib/join.js).
 attachJoinRoutes(app);
+
+// billing.joed.dev/admin, behind the joed.dev SSO (lib/admin.js, lib/admin-auth.js).
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.SITE_BILLING_ADMIN_RATE_LIMIT) || 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: "Too many requests" },
+});
+app.use("/admin", adminLimiter);
+attachAdminRoutes(app);
 
 app.get("/health", (_req, res) => {
   res.status(200).json({
@@ -196,6 +211,11 @@ function startBackgroundJobs() {
   }, ENFORCE_MS).unref?.();
 
   if (process.env.STRIPE_SECRET_KEY) {
+    // Read Stripe's wl_site tags at startup; reconcile refreshes them again every RECONCILE_MS.
+    refreshFromStripe(getStripe()).catch((error) => {
+      logger.error("stripe_directory_refresh_failed", { error: error.message });
+    });
+
     setInterval(() => {
       reconcileFromStripe().catch((error) => {
         logger.error("reconcile_tick_failed", { error: error.message });
