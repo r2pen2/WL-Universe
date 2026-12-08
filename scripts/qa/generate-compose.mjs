@@ -37,6 +37,28 @@ function yamlQuote(s) {
   return `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+/**
+ * `ssoPaths` (e.g. ["/admin"]) go through the joed.dev SSO (sso@file; Lumos decides who gets in), as in
+ * the app's prod compose. The public router strips the identity header so nothing else can claim it.
+ */
+export function ssoLabels(entry, router, host) {
+  const paths = entry.ssoPaths || [];
+  if (!paths.length) return "";
+  const tick = "`";
+  const rule = `Host(${tick}${host}${tick}) && (${paths.map((p) => `PathPrefix(${tick}${p}${tick})`).join(" || ")})`;
+  return [
+    `      traefik.http.routers.${router}.service: ${router}`,
+    `      traefik.http.routers.${router}.middlewares: ${router}-no-identity`,
+    `      traefik.http.middlewares.${router}-no-identity.headers.customrequestheaders.X-Auth-Request-Email: ""`,
+    `      traefik.http.routers.${router}-sso.rule: ${rule}`,
+    `      traefik.http.routers.${router}-sso.entrypoints: web`,
+    `      traefik.http.routers.${router}-sso.priority: "100"`,
+    `      traefik.http.routers.${router}-sso.service: ${router}`,
+    `      traefik.http.routers.${router}-sso.middlewares: sso@file`,
+    "",
+  ].join("\n");
+}
+
 export function generateCompose({ pr, app, owner, tag }) {
   const entry = APP_BY_NAME[app];
   const container = qaContainerName(pr, app);
@@ -44,9 +66,9 @@ export function generateCompose({ pr, app, owner, tag }) {
   const host = qaHostname(pr, app);
   const image = `${imageName(owner, app)}:${tag}`;
   const envFile = `/opt/services/data/app-env/qa/${app}.env`;
-  // wl-events also loads the PR's own Stripe test settings (webhook secret per PR), written by
-  // scripts/qa/wl-events-qa-env.mjs; later files override earlier ones.
-  const envFiles = app === "wl-events" ? [envFile, `/opt/services/data/app-env/qa/pr-${pr}/${app}.env`] : [envFile];
+  // Apps with `prEnv` also load the PR's own settings (Stripe test settings for wl-events and
+  // site-billing, written by scripts/qa/<app>-qa-env.mjs); later files override earlier ones.
+  const envFiles = entry.prEnv ? [envFile, `/opt/services/data/app-env/qa/pr-${pr}/${app}.env`] : [envFile];
   const assetsRoot = `/opt/services/data/app-assets/qa/pr-${pr}/${app}`;
   const prodAssets = `/opt/services/data/app-assets/${app}`;
   const prodSa = `/opt/services/data/app-env/${app}-serviceAccountKey.json`;
@@ -175,7 +197,7 @@ ${volumesBlock}    networks:
       traefik.enable: "true"
       traefik.http.routers.${router}.rule: Host(\`${host}\`)
       traefik.http.routers.${router}.entrypoints: web
-      traefik.http.services.${router}.loadbalancer.server.port: ${yamlQuote(port)}
+${ssoLabels(entry, router, host)}      traefik.http.services.${router}.loadbalancer.server.port: ${yamlQuote(port)}
 
 networks:
   proxy:

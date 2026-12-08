@@ -80,6 +80,15 @@ the `X-Auth-Request-Email` the SSO sets. Refusals are 404, never 401/403,
 because the SSO chain turns those into a sign-in redirect loop. POSTs must be
 JSON with an `Origin` matching the host (CSRF).
 
+**Trying it on a PR:** the preview `pr-<n>-site-billing.joed.dev/admin` is
+behind the same SSO, and runs on Stripe **test mode**: the QA deploy writes
+the test key (`WL_EVENTS_STRIPE_SECRET_KEY`, refused if it's live) and a shared
+test price (lookup key `wl-qa-standard-hosting-monthly`) into the PR's env file
+([`scripts/qa/site-billing-qa-env.mjs`](../scripts/qa/site-billing-qa-env.mjs)).
+Customers, tags and invoices made there are test-mode only. Stripe doesn't email
+test-mode invoices; open them from the test Dashboard. There's no webhook on
+previews; the page re-reads Stripe after each action.
+
 ## Which sites are hooked up
 
 [`deploy/billing/sites.json`](../deploy/billing/sites.json) lists **every** client

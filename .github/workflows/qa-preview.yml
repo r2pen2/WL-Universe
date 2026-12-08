@@ -146,6 +146,16 @@ jobs:
           WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_ACCOUNTS_JSON }}
         run: node scripts/qa/wl-events-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
 
+      # site-billing previews get the same Stripe test key (test mode only; a live key is refused) and a
+      # shared test-mode hosting price, so /admin (behind the SSO) can be tried for real. Does nothing
+      # for other PRs. See scripts/qa/site-billing-qa-env.mjs.
+      - name: site-billing Stripe test settings
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
+          SITE_BILLING_QA_STRIPE_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+        run: node scripts/qa/site-billing-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
+
       - name: Deploy QA stacks
         id: deploy
         env:

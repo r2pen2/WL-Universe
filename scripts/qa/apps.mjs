@@ -142,6 +142,10 @@ export const EXPRESS_APPS = [
     port: 3024,
     kind: "express",
     dockerfile: "deploy/docker/node-express.Dockerfile",
+    // /admin is behind the joed.dev SSO, as in prod. The PR's env file holds Stripe test settings
+    // (scripts/qa/site-billing-qa-env.mjs).
+    ssoPaths: ["/admin"],
+    prEnv: true,
   },
   {
     // Event tickets (WL-28). Its own Dockerfile keeps the repo layout so it can load server-legos
@@ -150,6 +154,7 @@ export const EXPRESS_APPS = [
     port: 3025,
     kind: "express",
     dockerfile: "deploy/docker/wl-events.Dockerfile",
+    prEnv: true,
     watch: ["packages/server-legos/cmsCollections.js", "packages/server-legos/siteHealth.js", "packages/web-legos/api/events.js", "packages/web-legos/api/storefront.js", "packages/web-legos/api/booking.js"],
   },
 ];

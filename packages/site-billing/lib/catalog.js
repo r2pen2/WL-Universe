@@ -50,6 +50,8 @@ function loadCatalog({ overlay = true } = {}) {
     throw new Error(`Invalid billing catalog at ${file}: missing sites[]`);
   }
   const sites = resolveBilledWith(overlay ? directory.overlay(data.sites) : data.sites, file);
+  // QA previews run on Stripe test mode with a test price (scripts/qa/site-billing-qa-env.mjs).
+  const priceId = process.env.SITE_BILLING_PRICE_ID || data.product?.stripePriceId || data.stripePriceId || null;
   return {
     graceDays: Number(data.graceDays) || 7,
     hardStopAfterDays: Number(data.hardStopAfterDays) || 14,
@@ -61,9 +63,9 @@ function loadCatalog({ overlay = true } = {}) {
       monthlyRetainerUsd:
         Number(data.product?.monthlyRetainerUsd || data.monthlyRetainerUsd) || 20,
       stripeProductId: data.product?.stripeProductId || null,
-      stripePriceId: data.product?.stripePriceId || data.stripePriceId || null,
+      stripePriceId: priceId,
     },
-    stripePriceId: data.product?.stripePriceId || data.stripePriceId || null,
+    stripePriceId: priceId,
     stripeProductId: data.product?.stripeProductId || null,
     sites,
   };
