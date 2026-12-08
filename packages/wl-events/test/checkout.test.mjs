@@ -29,8 +29,8 @@ test("creates the session on the site's connected account: direct charge, no fee
   assert.equal(params.client_reference_id, out.registrationId);
   assert.deepEqual(params.metadata, { site: "room01890", eventId: "ev1", registrationId: out.registrationId, quantity: "2" });
   assert.equal(params.expires_at, Math.floor(NOW / 1000) + 31 * 60, "31 minutes: over Stripe's 30-minute minimum [A3]");
-  assert.equal(params.success_url, "https://room01890.joed.dev/events/ev1?registered={CHECKOUT_SESSION_ID}");
-  assert.equal(params.cancel_url, "https://room01890.joed.dev/events/ev1");
+  assert.equal(params.success_url, "https://room01890.com/events/ev1?registered={CHECKOUT_SESSION_ID}");
+  assert.equal(params.cancel_url, "https://room01890.com/events/ev1");
   const reg = w.db._get(`registrations-R01/${out.registrationId}`);
   assert.equal(reg.sessionId, "cs_test_1");
   assert.equal(reg.name, "Ada Lovelace");
@@ -123,6 +123,6 @@ test("sends the buyer back to the page's own origin only if it's the site's (or 
     return stripe.created[0].params.cancel_url;
   };
   assert.equal(await urls("https://pr-140-room01890.joed.dev", "a@example.com"), "https://pr-140-room01890.joed.dev/events/ev1");
-  assert.equal(await urls("https://evil.example.com", "b@example.com"), "https://room01890.joed.dev/events/ev1");
-  assert.equal(await urls("https://pr-140-room01890.joed.dev.evil.com", "c@example.com"), "https://room01890.joed.dev/events/ev1");
+  assert.equal(await urls("https://evil.example.com", "b@example.com"), "https://room01890.com/events/ev1");
+  assert.equal(await urls("https://pr-140-room01890.joed.dev.evil.com", "c@example.com"), "https://room01890.com/events/ev1");
 });
