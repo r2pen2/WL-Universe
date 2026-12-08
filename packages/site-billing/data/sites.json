@@ -93,6 +93,16 @@
       "stripeSubscriptionId": null
     },
     {
+      "id": "room01890",
+      "composeApp": "room01890",
+      "label": "Room 01890",
+      "hosts": ["room01890.com", "www.room01890.com", "room01890.joed.dev"],
+      "billingRequired": false,
+      "exempt": false,
+      "stripeCustomerId": null,
+      "stripeSubscriptionId": null
+    },
+    {
       "id": "joe-dobbelaar",
       "composeApp": "joe-dobbelaar",
       "label": "Personal site",
