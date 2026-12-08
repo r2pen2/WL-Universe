@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Billing admin</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --ok: #1a7f37; --warn: #b35900; --bad: #c62828; }
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; line-height: 1.4; }
+  header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: baseline; }
+  h1 { font-size: 1.3rem; margin: 0 1rem 0 0; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .9rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: .45rem .5rem; text-align: left; vertical-align: top; }
+  th { font-weight: 600; white-space: nowrap; }
+  td.hosts { max-width: 16rem; }
+  .pill { display: inline-block; padding: 0 .45rem; border-radius: 1rem; border: 1px solid currentColor; font-size: .8rem; white-space: nowrap; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+  button { font: inherit; font-size: .85rem; padding: .2rem .55rem; cursor: pointer; }
+  button[disabled] { cursor: default; opacity: .5; }
+  #banner { display: none; margin-top: 1rem; padding: .6rem .8rem; border: 1px solid var(--warn); color: var(--warn); border-radius: .4rem; }
+  #banner.show { display: block; }
+  #message { margin-top: 1rem; white-space: pre-wrap; }
+  #message.error { color: var(--bad); }
+  dialog { max-width: min(60rem, 95vw); }
+  dialog input { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; margin: .6rem 0 0; }
+  dialog menu { display: flex; justify-content: flex-end; gap: .5rem; padding: 0; margin: 1rem 0 0; }
+  #picker-list { max-height: 60vh; overflow: auto; }
+  #start-plan pre { white-space: pre-wrap; background: #8881; padding: .6rem; border-radius: .3rem; }
+  #start-plan dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: .8rem 0 0; }
+  #start-plan dt { color: var(--muted); }
+  #message a { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Billing admin</h1>
+  <span class="muted" id="who"></span>
+  <span class="muted" id="refreshed"></span>
+  <button id="reconcile" type="button">Reconcile now</button>
+  <button id="backfill" type="button" data-write>Link catalog customers' subscriptions</button>
+</header>
+<div id="banner" role="note"></div>
+<div id="message" role="status"></div>
+<table>
+  <thead>
+    <tr>
+      <th>Site</th>
+      <th>Hosts</th>
+      <th>Billing</th>
+      <th>Entitlement</th>
+      <th>Enforcement</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody id="sites"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+</table>
+<p class="muted">
+  A site is linked to the Stripe subscription whose metadata <code>site_ids</code> lists it (comma-separated
+  site ids; <code>wlSiteId</code> is the paying site). The customer and email come from that subscription.
+  "Not linked" means only the deployed catalog (SITE_BILLING_CLIENTS_JSON) names a customer for it.
+</p>
+
+<dialog id="start">
+  <form method="dialog" id="start-form">
+    <strong id="start-title">Start subscription</strong>
+    <label for="start-email" style="display:block;margin-top:.6rem">Client's email</label>
+    <input id="start-email" type="email" required autocomplete="off">
+    <div id="start-plan"></div>
+    <menu>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button type="button" id="start-preview">Preview</button>
+      <button type="button" id="start-confirm" hidden>Start subscription and send the invoice</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="picker">
+  <form method="dialog">
+    <strong id="picker-title">Link a subscription</strong>
+    <input id="picker-filter" type="search" placeholder="Filter by name, email, status or site" autocomplete="off">
+    <div id="picker-list"></div>
+    <menu><button value="cancel">Cancel</button></menu>
+  </form>
+</dialog>
+
+<script src="/admin/admin.js"></script>
+</body>
+</html>

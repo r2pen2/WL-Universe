@@ -97,8 +97,24 @@ When asked to rebuild an existing site, the first pass should include all of thi
 - If a step fails for a missing permission, the error names the permission; Joe edits the token in Cloudflare.
 - Also: the site's Traefik `Host()` rule in `deploy/compose/<app>.yml`, and its Firebase Auth authorized domain.
 
-## 7. General
+## 7. Auth is SSO, access is Lumos
 
-- **Where things go.** Only WL services and sites belong in this repo. Other infrastructure lives in its own repo. Admin access goes through joed.dev SSO.
+- **Adding auth to a page or app = the joed.dev SSO.** Put Traefik's `sso@file` middleware on its router (a
+  separate router with a `PathPrefix` if only part of the host is private). Don't build a login, an API-key
+  page, or a Firebase sign-in for an admin tool. The app reads the signed-in email from `X-Auth-Request-Email`.
+  Any public router on the same host strips that header.
+- **Who may get in = Lumos.** Access grants live in r2pen2/it `lumos/lumos.json` (or the admin tab on
+  access.joed.dev). sso@file asks access.joed.dev on every request, so the app trusts the header and keeps
+  **no email allowlist of its own**: no `*_ADMIN_EMAILS` env var, GitHub variable or hard-coded list. A new host
+  shows up in Lumos under "New" the first time it's opened. Add it properly (name, group, `gated: true`) in
+  r2pen2/it.
+- **Credentials = Lumos too.** OIDC clients for an app (`oidc.redirect_uris`) are registered on its Lumos entry,
+  not invented per app.
+- Refuse with 404, never 401/403, behind sso@file: the SSO chain turns those into a sign-in redirect loop.
+- Example: billing.joed.dev/admin (`deploy/compose/site-billing.yml`, `packages/site-billing/lib/admin-auth.js`).
+
+## 8. General
+
+- **Where things go.** Only WL services and sites belong in this repo. Other infrastructure lives in its own repo. Admin access goes through joed.dev SSO and Lumos (section 7).
 - **Privacy.** Don't put clients' private details in this public repo (billing details come from secrets). Contact info that is already published on a client's site is fine.
 - **Commits.** Commit as the repo's existing author identity, and open a PR. The QA preview (`pr-<n>-<app>.joed.dev`) must come up before merging.

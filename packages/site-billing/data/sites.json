@@ -46,7 +46,7 @@
       "label": "Talk About Dreams",
       "hosts": ["talkaboutdreams.com", "www.talkaboutdreams.com"],
       "billingRequired": false,
-      "exempt": false,
+      "exempt": true,
       "stripeCustomerId": null,
       "stripeSubscriptionId": null
     },
@@ -87,6 +87,16 @@
       "label": "Bluprint CRM",
       "hosts": ["bluprint.anewdaycoaching.com", "www.bluprint.anewdaycoaching.com"],
       "billedWith": "a-new-day-coaching",
+      "billingRequired": false,
+      "exempt": false,
+      "stripeCustomerId": null,
+      "stripeSubscriptionId": null
+    },
+    {
+      "id": "room01890",
+      "composeApp": "room01890",
+      "label": "Room 01890",
+      "hosts": ["room01890.com", "www.room01890.com", "room01890.joed.dev"],
       "billingRequired": false,
       "exempt": false,
       "stripeCustomerId": null,

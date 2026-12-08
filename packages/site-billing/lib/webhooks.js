@@ -2,11 +2,13 @@ const {
   getSite,
   getSitesByCustomerId,
   getSitesBySubscriptionId,
+  refreshFromStripe,
 } = require("./catalog");
 const { applyStripeStatus, readState, writeState } = require("./entitlement");
 const { enforceAll } = require("./enforcer");
 const { getStripe } = require("./stripe-client");
 const logger = require("./logger");
+const autopay = require("./autopay");
 
 // A shared-plan customer/subscription (e.g. one family paying for several
 // sites) resolves to more than one catalog site — always returns an array,
@@ -55,10 +57,38 @@ function syncSubscriptionIds(site, subscription) {
   writeState(state);
 }
 
+// Subscription changes can move a site between subscriptions (site_ids metadata) or give it a new
+// subscription id, so re-read the directory (lib/stripe-directory.js) before mapping the event.
+const DIRECTORY_EVENTS = new Set([
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+]);
+
+async function refreshDirectory(type) {
+  if (!process.env.STRIPE_SECRET_KEY) return false;
+  try {
+    await refreshFromStripe(getStripe());
+    return true;
+  } catch (error) {
+    logger.error("stripe_directory_refresh_failed", { type, error: error.message });
+    return false;
+  }
+}
+
 async function handleStripeEvent(event) {
   const type = event.type;
+  await autopay.handleEvent(event); // invoice.paid -> autopay; invoice.finalized -> email (lib/autopay.js)
   let sites = [];
   let stripeStatus = null;
+
+  if (DIRECTORY_EVENTS.has(type)) {
+    const refreshed = await refreshDirectory(type);
+    if (type.startsWith("customer.") && !type.startsWith("customer.subscription.")) {
+      logger.info("stripe_customer_event", { type, refreshed });
+      return { ok: true, type, directoryRefreshed: refreshed };
+    }
+  }
 
   switch (type) {
     case "customer.subscription.updated":

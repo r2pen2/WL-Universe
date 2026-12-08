@@ -1,7 +1,11 @@
-const { getSite, sharedPriceId } = require("./catalog");
+const { getSite, listSites, sharedPriceId, refreshFromStripe } = require("./catalog");
+const { SITE_IDS_KEY, PRIMARY_KEY } = require("./stripe-directory");
+const { assertWritable } = require("./read-only");
+const logger = require("./logger");
 const { getStripe } = require("./stripe-client");
 
-async function createPortalSession(siteId, returnUrl) {
+async function createPortalSession(siteId, returnUrl, { stripe } = {}) {
+  assertWritable();
   const site = getSite(siteId);
   if (!site) {
     const err = new Error(`Unknown site '${siteId}'`);
@@ -10,7 +14,7 @@ async function createPortalSession(siteId, returnUrl) {
   }
   if (!site.stripeCustomerId) {
     const err = new Error(
-      `Site '${siteId}' has no stripeCustomerId — create a Stripe Customer and paste the id into deploy/billing/sites.json`,
+      `Site '${siteId}' has no billing customer yet: send its join link or link its subscription on billing.joed.dev/admin`,
     );
     err.statusCode = 400;
     throw err;
@@ -19,7 +23,7 @@ async function createPortalSession(siteId, returnUrl) {
   const defaultReturn =
     process.env.SITE_BILLING_PORTAL_RETURN_URL ||
     "https://billing.joed.dev/v1/status";
-  const session = await getStripe().billingPortal.sessions.create({
+  const session = await (stripe || getStripe()).billingPortal.sessions.create({
     customer: site.stripeCustomerId,
     return_url: returnUrl || defaultReturn,
   });
@@ -41,6 +45,7 @@ async function createSubscription({
   priceId,
   customerName,
 }) {
+  assertWritable();
   const site = getSite(siteId);
   if (!site) {
     const err = new Error(`Unknown site '${siteId}'`);
@@ -76,10 +81,16 @@ async function createSubscription({
   const subscription = await stripe.subscriptions.create({
     customer: customerId,
     items: [{ price }],
-    metadata: { wlSiteId: site.id },
+    // The record of which sites this subscription pays for (lib/stripe-directory.js).
+    metadata: {
+      [PRIMARY_KEY]: site.id,
+      [SITE_IDS_KEY]: [site.id, ...listSites().filter((s) => s.billedWith === site.id).map((s) => s.id)].join(","),
+    },
     payment_behavior: "default_incomplete",
     expand: ["latest_invoice.payment_intent"],
   });
+
+  await refreshFromStripe(stripe).catch((error) => logger.error("stripe_directory_refresh_failed", { error: error.message }));
 
   return {
     ok: true,

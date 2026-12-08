@@ -26,12 +26,16 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 
+// customer.subscription.* also keep site-billing's directory of which subscription pays for which site
+// current (subscription metadata site_ids; packages/site-billing/lib/stripe-directory.js).
 const WEBHOOK_EVENTS = [
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
   "invoice.paid",
   "invoice.payment_failed",
+  // packages/site-billing/lib/autopay.js emails send_invoice invoices when they're finalized.
+  "invoice.finalized",
 ];
 
 const PRODUCT_KIND = "standard-web-hosting";
@@ -311,6 +315,7 @@ async function ensureSubscription(site, customerId, priceId) {
     customer: customerId,
     "items[0][price]": priceId,
     "metadata[wlSiteId]": site.id,
+    "metadata[site_ids]": site.id,
     collection_method: "send_invoice",
     days_until_due: "7",
   });
@@ -320,7 +325,17 @@ async function ensureWebhook(url) {
   const endpoints = await listAll("/webhook_endpoints");
   const existing = endpoints.find((e) => e.url === url);
   if (existing) {
-    console.log(`Stripe webhook ok: ${existing.id}`);
+    // Endpoints made before an event was added to WEBHOOK_EVENTS: add the missing ones.
+    const enabled = existing.enabled_events || [];
+    const missing = enabled.includes("*") ? [] : WEBHOOK_EVENTS.filter((e) => !enabled.includes(e));
+    if (missing.length && process.env.DRY_RUN !== "1") {
+      await stripe("POST", `/webhook_endpoints/${existing.id}`, {
+        "enabled_events[]": [...new Set([...enabled, ...WEBHOOK_EVENTS])],
+      });
+      console.log(`Stripe webhook updated: ${existing.id} (+${missing.join(", ")})`);
+    } else {
+      console.log(`Stripe webhook ok: ${existing.id}`);
+    }
     return { endpoint: existing, secret: null, created: false };
   }
   console.log(`Stripe webhook create: ${url}`);

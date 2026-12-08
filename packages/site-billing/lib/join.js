@@ -1,12 +1,14 @@
 const crypto = require("crypto");
 const catalog = require("./catalog");
 const { getStripe } = require("./stripe-client");
+const { assertWritable } = require("./read-only");
 
 // Permanent sign-up links for clients: https://billing.joed.dev/join/<site>/<token>.
 //
 // A Stripe Checkout link expires within a day, which is no good in an email. This link never expires:
 // each click opens a fresh Checkout Session (mode=subscription, the shared hosting price) on the site's
-// existing Stripe customer, so the webhook links the new subscription to the site by customer id. The
+// existing Stripe customer. The subscription's metadata (site_ids = the site and its riders, wlSiteId = the
+// site) is what links it to the site (lib/stripe-directory.js). The
 // token is an HMAC of the site id with SITE_BILLING_API_KEY, so links can't be guessed or swapped.
 //
 // Catalog fields used: stripeCustomerId (required), hosts[0] (return page), subscriptionStartsAt
@@ -53,6 +55,11 @@ async function startJoin(siteId, token, { stripe = getStripe(), now = Date.now()
     const err = new Error("This sign-up link isn't valid.");
     err.statusCode = 404;
     throw err;
+  }
+  assertWritable(); // a read-only preview shows the links but never opens Checkout
+  if (site.billingSource === "subscription" && site.stripeSubscriptionId) {
+    // Already linked to a live subscription (on any price): nothing to sign up for.
+    return { page: "already", site };
   }
   if (!site.stripeCustomerId) {
     const err = new Error("Billing for this site isn't set up yet.");

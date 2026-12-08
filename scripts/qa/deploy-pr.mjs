@@ -67,7 +67,7 @@ function sh(script) {
 }
 
 function ensureQaEnv(app, pr) {
-  if (app === "wl-events") ensurePrEnv(app, pr);
+  if (APP_BY_NAME[app]?.prEnv) ensurePrEnv(app, pr);
   const dest = path.join(QA_ENV_DIR, `${app}.env`);
   const example = path.join(repoRoot, "deploy/qa/env", `${app}.env.example`);
   sh(`sudo mkdir -p ${JSON.stringify(QA_ENV_DIR)}`);
@@ -85,9 +85,9 @@ function ensureQaEnv(app, pr) {
 }
 
 /**
- * The PR's own env file for wl-events (generate-compose lists it after the shared one). The QA
- * deploy's "wl-events Stripe test settings" step normally writes it first
- * (scripts/qa/wl-events-qa-env.mjs); an empty one keeps compose from failing when it didn't run.
+ * The PR's own env file for a `prEnv` app (generate-compose lists it after the shared one). The QA
+ * deploy's Stripe test settings steps normally write it first (scripts/qa/wl-events-qa-env.mjs,
+ * site-billing-qa-env.mjs); an empty one keeps compose from failing when they didn't run.
  */
 function ensurePrEnv(app, pr) {
   const file = path.join(QA_ENV_DIR, `pr-${pr}`, `${app}.env`);

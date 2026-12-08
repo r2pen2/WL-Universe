@@ -74,8 +74,8 @@ export function envFileText({ pr, key, webhookSecret, endpointId, accounts }) {
   ].join("\n");
 }
 
-/** A minimal Stripe client (form-encoded, test keys only). */
-function stripeClient(key) {
+/** A minimal Stripe client (form-encoded, test keys only). Also used by site-billing-qa-env.mjs. */
+export function stripeClient(key) {
   assertTestKey(key);
   return async function request(method, apiPath, params = {}) {
     const form = new URLSearchParams();
@@ -119,7 +119,7 @@ function readExisting(pr) {
   }
 }
 
-function writeRootFile(file, text) {
+export function writeRootFile(file, text) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wl-events-qa-"));
   const tmp = path.join(dir, "env");
   fs.writeFileSync(tmp, text, { mode: 0o600 });

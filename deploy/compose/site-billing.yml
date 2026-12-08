@@ -20,8 +20,22 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       traefik.enable: "true"
+      # Public: /join, /paused, /v1/webhooks/stripe and the Bearer-key /v1/* ops API. Strips the SSO
+      # identity header so nothing that comes in this way can claim to be signed in.
       traefik.http.routers.site-billing.rule: Host(`billing.joed.dev`)
       traefik.http.routers.site-billing.entrypoints: web
+      traefik.http.routers.site-billing.service: site-billing
+      traefik.http.routers.site-billing.middlewares: site-billing-no-identity
+      traefik.http.middlewares.site-billing-no-identity.headers.customrequestheaders.X-Auth-Request-Email: ""
+      # /admin (packages/site-billing/lib/admin.js) behind the joed.dev SSO (r2pen2/it). It can move
+      # clients between Stripe customers and start subscriptions, so it must never be routed without
+      # sso@file. Lumos (r2pen2/it, app "billing") decides who gets through; the app only requires the
+      # X-Auth-Request-Email the SSO sets.
+      traefik.http.routers.site-billing-admin.rule: Host(`billing.joed.dev`) && PathPrefix(`/admin`)
+      traefik.http.routers.site-billing-admin.entrypoints: web
+      traefik.http.routers.site-billing-admin.priority: "100"
+      traefik.http.routers.site-billing-admin.service: site-billing
+      traefik.http.routers.site-billing-admin.middlewares: sso@file
       traefik.http.services.site-billing.loadbalancer.server.port: "3024"
 
 networks:

@@ -1,6 +1,7 @@
 const { applyTraefikBlocks } = require("./traefik-blocks");
 const { readState, writeState, computeEntitlement } = require("./entitlement");
 const { listSites } = require("./catalog");
+const { isReadOnly } = require("./read-only");
 const logger = require("./logger");
 
 /**
@@ -36,7 +37,8 @@ function enforceAll(now = new Date()) {
     writeState(state);
   }
 
-  const traefik = applyTraefikBlocks();
+  // A read-only preview (lib/read-only.js) never writes Traefik blocks.
+  const traefik = isReadOnly() ? { blocked: [], skipped: "read-only" } : applyTraefikBlocks();
   logger.info("enforce_complete", {
     changed,
     softBlocked: traefik.blocked,

@@ -1,19 +1,30 @@
-const { listSites } = require("./catalog");
+const catalog = require("./catalog");
 const { applyStripeStatus, readState, writeState } = require("./entitlement");
 const { enforceAll } = require("./enforcer");
 const { getStripe } = require("./stripe-client");
 const logger = require("./logger");
 
-async function reconcileFromStripe() {
-  if (!process.env.STRIPE_SECRET_KEY) {
+async function reconcileFromStripe({ stripe } = {}) {
+  if (!stripe && !process.env.STRIPE_SECRET_KEY) {
     logger.warn("reconcile_skipped_no_stripe_key");
     return { ok: false, error: "STRIPE_SECRET_KEY not set" };
   }
 
-  const stripe = getStripe();
+  stripe = stripe || getStripe();
   const results = [];
 
-  for (const site of listSites()) {
+  // Who pays for which site comes from Stripe subscriptions' site_ids metadata (lib/stripe-directory.js);
+  // re-read it first. On failure keep going with the cached directory / catalog fallback.
+  let directory = null;
+  try {
+    const d = await catalog.refreshFromStripe(stripe);
+    directory = { refreshedAt: d.refreshedAt, sites: Object.keys(d.bySite).length };
+  } catch (error) {
+    logger.error("stripe_directory_refresh_failed", { error: error.message });
+    directory = { error: error.message };
+  }
+
+  for (const site of catalog.listSites()) {
     if (site.exempt || !site.billingRequired) {
       results.push({ id: site.id, skipped: "exempt" });
       continue;
@@ -46,7 +57,7 @@ async function reconcileFromStripe() {
   }
 
   const enforcement = enforceAll();
-  return { ok: true, results, softBlocked: enforcement.softBlocked };
+  return { ok: true, directory, results, softBlocked: enforcement.softBlocked };
 }
 
 module.exports = { reconcileFromStripe };

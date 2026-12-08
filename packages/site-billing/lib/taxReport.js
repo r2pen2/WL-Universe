@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { getStripe } = require("./stripe-client");
 const logger = require("./logger");
+const { isReadOnly } = require("./read-only");
 
 // Monthly "set aside for taxes" email.
 //
@@ -190,6 +191,7 @@ function markSent(key, report, env) {
  */
 async function maybeSendMonthlyReport({ now = new Date(), env = process.env, stripe, fetchImpl } = {}) {
   if (String(env.TAX_REPORT_ENABLED ?? "true") === "false") return { skipped: "disabled" };
+  if (isReadOnly(env)) return { skipped: "read-only" };
   const today = localNow(now);
   if (today.day > 7 || (today.day === 1 && today.hour < 9)) return { skipped: "not report time" };
   const target = previousMonth(today);
