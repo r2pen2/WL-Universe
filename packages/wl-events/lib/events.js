@@ -38,6 +38,7 @@ module.exports = {
   eventCapacity,
   ticketPriceCents,
   saleStatus: shared.saleStatus,
+  eventStatus: shared.eventStatus,
   isOnSale: shared.isOnSale,
   formatEventWhen: shared.formatEventWhen,
   SALE_MESSAGES,

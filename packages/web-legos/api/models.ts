@@ -217,6 +217,8 @@ export class WLTestimonial extends SiteModel {
  * - `status`: open | closed | cancelled | draft (draft is hidden from visitors).
  * - `price`: display text ("$20 entry"); `capacity`: number of spots.
  * - `registerUrl`: optional; when set on an open event the site shows a "Register" button.
+ * - `kind`: event | lesson | tournament (WL-38; anything else reads as "event"). `level`: beginner |
+ *   intermediate | advanced, for lessons only (`eventLevel()` in ./events.js ignores it otherwise).
  */
 export class WLEvent extends SiteModel {
 
@@ -239,6 +241,8 @@ export class WLEvent extends SiteModel {
     price: "",
     status: "open",
     registerUrl: "",
+    kind: "event",
+    level: "",
   }
   longStrings = {
     description: "",
@@ -255,6 +259,8 @@ export class WLEvent extends SiteModel {
     registerUrl: "Registration link (optional)",
     description: "Description",
     capacity: "Capacity (spots)",
+    kind: "Kind (event, lesson or tournament)",
+    level: "Level, for lessons (beginner, intermediate or advanced)",
     ticketPrice: "Ticket price in USD for online sales (leave empty for none)",
     image: "Photo",
   }
@@ -269,6 +275,8 @@ export class WLEvent extends SiteModel {
   }
   shortStringOptions = {
     status: ["open", "closed", "cancelled", "draft"],
+    kind: ["event", "lesson", "tournament"],
+    level: ["beginner", "intermediate", "advanced"],
   }
 
   fillConstantExampleData() {

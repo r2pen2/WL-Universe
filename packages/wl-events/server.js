@@ -15,7 +15,7 @@ const { getSite, listSites, accountMap } = require("./lib/sites");
 const { getDbForSite } = require("./lib/firebase");
 const { resolveSiteMiddleware } = require("./lib/context");
 const { keyProblem } = require("./lib/stripe-client");
-const { readEvent, saleStatus, eventCapacity, ticketPriceCents, SALE_MESSAGES } = require("./lib/events");
+const { readEvent, saleStatus, eventStatus, eventCapacity, ticketPriceCents, SALE_MESSAGES } = require("./lib/events");
 const { readSettings, policyText } = require("./lib/settings");
 const bookingRules = require("../web-legos/api/booking.js");
 const { spotsFor, sweepStaleHolds } = require("./lib/holds");
@@ -24,6 +24,7 @@ const { constructEvent, handleConnectEvent } = require("./lib/webhooks");
 const { onboardingLink, accountStatus } = require("./lib/connect");
 const bookings = require("./lib/bookings");
 const { createRequireBookingsAdmin } = require("./lib/adminAuth");
+const roster = require("./lib/roster");
 const logger = require("./lib/logger");
 
 const PORT = Number(process.env.PORT) || 3025;
@@ -232,6 +233,87 @@ app.post("/v1/bookings/:site/:id/cancel", opsLimiter, resolveSiteMiddleware, req
     return res.status(200).json({ ok: true, status: "cancelled" });
   } catch (error) {
     return bookingError(res, error, "booking_cancel_failed");
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Roster and check-in (WL-29), refunds and cancellations (WL-30): the site's admins only.
+
+/** Who did it, for the registration's record. */
+const adminName = (req) => req.wlAdmin.email || req.wlAdmin.uid || "operator";
+
+/** Reads :eventId into req.wlEvent (404 when there's no such event). */
+async function eventParam(req, res, next) {
+  try {
+    const event = await readEvent(req.wlDb, req.wlSite, req.params.eventId);
+    if (!event) return res.status(404).json({ ok: false, error: "We couldn't find that event." });
+    req.wlEvent = event;
+    return next();
+  } catch (error) {
+    return bookingError(res, error, "event_read_failed");
+  }
+}
+
+const eventAdmin = [opsLimiter, resolveSiteMiddleware, requireBookingsAdmin, eventParam];
+
+/**
+ * The event's roster: { ok, event: { id, title, startsAt, status, capacity }, registrations: [...],
+ * counts: { capacity, paid, held, left, checkedIn, refunded, cancelled } (in spots), policy }.
+ */
+app.get("/v1/events/:site/:eventId/roster", ...eventAdmin, async (req, res) => {
+  try {
+    const e = req.wlEvent;
+    const [result, settings] = await Promise.all([roster.eventRoster(req.wlDb, req.wlSite, e), readSettings(req.wlDb, req.wlSite)]);
+    return res.status(200).json({
+      ok: true,
+      event: { id: e.id, title: e.title || "", startsAt: e.startsAt || "", status: e.status || "open", capacity: eventCapacity(e) },
+      ...result,
+      policy: policyText(settings),
+    });
+  } catch (error) {
+    return bookingError(res, error, "roster_failed");
+  }
+});
+
+/** Check in (or undo): body { checkedIn: boolean } → { ok, registration }. Paid registrations only (409). */
+app.post("/v1/events/:site/:eventId/registrations/:id/check-in", ...eventAdmin, async (req, res) => {
+  try {
+    if (typeof req.body?.checkedIn !== "boolean") return res.status(400).json({ ok: false, error: "checkedIn must be true or false" });
+    const registration = await roster.setCheckedIn(req.wlDb, req.wlSite, req.wlEvent.id, String(req.params.id), req.body.checkedIn, { by: adminName(req) });
+    return res.status(200).json({ ok: true, registration });
+  } catch (error) {
+    return bookingError(res, error, "check_in_failed");
+  }
+});
+
+/**
+ * Cancel a registration and free its spots: body { refund: boolean }. With refund, the payment is
+ * refunded in full on the site's connected account first. → { ok, registration, refundId }.
+ * 404, 409 (a checkout still open, or nothing to refund), 503 (Stripe refused or isn't set up).
+ */
+app.post("/v1/events/:site/:eventId/registrations/:id/cancel", ...eventAdmin, async (req, res) => {
+  try {
+    const refund = req.body?.refund === true;
+    if (refund && keyProblem()) return res.status(503).json({ ok: false, reason: "stripe-not-configured", error: "Refunds aren't available right now." });
+    const result = await roster.cancelRegistration(req.wlDb, req.wlSite, req.wlEvent.id, String(req.params.id), { refund, by: adminName(req) });
+    return res.status(200).json({ ok: true, registration: result.row, refundId: result.refundId });
+  } catch (error) {
+    return bookingError(res, error, "registration_cancel_failed");
+  }
+});
+
+/** Refund everyone on a cancelled event (409 unless its status is "cancelled") → { ok, refunded, failed }. */
+app.post("/v1/events/:site/:eventId/refund-all", ...eventAdmin, async (req, res) => {
+  try {
+    if (eventStatus(req.wlEvent) !== "cancelled") {
+      return res.status(409).json({ ok: false, reason: "not-cancelled", error: "Set the event to cancelled first; then everyone can be refunded." });
+    }
+    if (keyProblem()) return res.status(503).json({ ok: false, reason: "stripe-not-configured", error: "Refunds aren't available right now." });
+    const result = await roster.refundEveryone(req.wlDb, req.wlSite, req.wlEvent, { by: adminName(req) });
+    logger.info("event_refunded", { site: req.wlSite.slug, eventId: req.wlEvent.id, refunded: result.refunded, failed: result.failed.length });
+    return res.status(200).json({ ok: true, ...result });
+  } catch (error) {
+    return bookingError(res, error, "refund_all_failed");
   }
 });
 

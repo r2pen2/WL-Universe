@@ -50,7 +50,7 @@ function createRequireBookingsAdmin({ env: fixedEnv, fetchImpl = (...a) => fetch
     }
     const permissions = answer.body.permissions || {};
     if (permissions.op !== true && permissions.events !== true) {
-      return res.status(403).json({ ok: false, error: "Only the site's admins can see bookings." });
+      return res.status(403).json({ ok: false, error: "Only the site's admins can do that." });
     }
     req.wlAdmin = { uid: answer.body.uid, email: answer.body.email || "" };
     return next();
