@@ -17,6 +17,7 @@ const { attachAdminRoutes } = require("./lib/admin");
 const { enforceAll } = require("./lib/enforcer");
 const taxReport = require("./lib/taxReport");
 const logger = require("./lib/logger");
+const { isReadOnly, MESSAGE: READ_ONLY_MESSAGE } = require("./lib/read-only");
 
 dotenv.config({ path: path.join(__dirname, ".env") });
 
@@ -157,7 +158,10 @@ app.post("/v1/tax-report", opsLimiter, requireApiKey, async (req, res) => {
     const target = taxReport.parseMonthKey((req.body || {}).month || taxReport.monthKey(taxReport.previousMonth(taxReport.localNow())));
     const report = await taxReport.buildReport(target);
     const email = taxReport.buildEmail(report);
-    if ((req.body || {}).send === true) await taxReport.sendEmail(email);
+    if ((req.body || {}).send === true) {
+      if (isReadOnly()) return res.status(409).json({ ok: false, error: READ_ONLY_MESSAGE });
+      await taxReport.sendEmail(email);
+    }
     return res.status(200).json({ ok: true, sent: (req.body || {}).send === true, report, email });
   } catch (error) {
     return res.status(400).json({ ok: false, error: error.message });
@@ -211,7 +215,7 @@ function startBackgroundJobs() {
   }, ENFORCE_MS).unref?.();
 
   if (process.env.STRIPE_SECRET_KEY) {
-    // Read Stripe's wl_site tags at startup; reconcile refreshes them again every RECONCILE_MS.
+    // Read which subscription pays for which site at startup; reconcile refreshes them again every RECONCILE_MS.
     refreshFromStripe(getStripe()).catch((error) => {
       logger.error("stripe_directory_refresh_failed", { error: error.message });
     });

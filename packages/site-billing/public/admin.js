@@ -2,7 +2,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-let sites = [];
+let data = { sites: [], subscriptions: [], readOnly: false };
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -24,14 +24,14 @@ async function api(path, body) {
   const res = await fetch(`/admin/api/${path}`, body === undefined
     ? { credentials: "same-origin" }
     : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  let data;
+  let json;
   try {
-    data = await res.json();
+    json = await res.json();
   } catch {
     throw new Error(`HTTP ${res.status}`);
   }
-  if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
+  if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
 }
 
 /** Ask the server for the plan, confirm it, then run it for real. */
@@ -43,9 +43,15 @@ async function confirmed(path, body) {
   return api(path, { ...body, confirm: true });
 }
 
-async function act(button, fn) {
-  const buttons = document.querySelectorAll("button");
-  buttons.forEach((b) => (b.disabled = true));
+/** Write buttons (data-write) stay disabled on a read-only preview. */
+function setButtons(disabled) {
+  document.querySelectorAll("button").forEach((b) => {
+    b.disabled = disabled || (data.readOnly && b.hasAttribute("data-write"));
+  });
+}
+
+async function act(fn) {
+  setButtons(true);
   try {
     const message = await fn();
     if (message) say(message);
@@ -53,89 +59,136 @@ async function act(button, fn) {
   } catch (error) {
     say(error.message, true);
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
+    setButtons(false);
   }
 }
 
 const date = (unix) => (unix ? new Date(unix * 1000).toISOString().slice(0, 10) : "");
+const statusClass = (status) =>
+  ["active", "trialing"].includes(status) ? "ok" : ["past_due", "unpaid", "canceled", "incomplete_expired", "paused"].includes(status) ? "bad" : "warn";
 
-function subscriptionCell(s) {
-  if (s.billedWith) return el("span", { class: "muted" }, `with ${s.billedWith}`);
-  const sub = s.subscription;
-  if (!sub) return el("span", { class: "muted" }, s.customer ? "none" : "");
-  const good = ["active", "trialing"].includes(sub.status);
-  const bad = ["past_due", "unpaid", "canceled", "incomplete_expired", "paused"].includes(sub.status);
+function subscriptionSummary(sub) {
+  if (!sub) return null;
   return el("div", {},
-    el("span", { class: `pill ${good ? "ok" : bad ? "bad" : "warn"}` }, sub.status),
-    sub.cancelAtPeriodEnd ? el("div", { class: "muted" }, `ends ${date(sub.currentPeriodEnd)}`) : null,
+    el("span", { class: `pill ${statusClass(sub.status)}` }, sub.status), " ",
+    sub.amount ? el("span", {}, sub.amount) : null,
+    el("div", {}, sub.customer.email || el("span", { class: "muted" }, "(no email)"), sub.customer.name ? el("span", { class: "muted" }, ` · ${sub.customer.name}`) : null),
+    sub.cancelAtPeriodEnd ? el("div", { class: "warn" }, `ends ${date(sub.currentPeriodEnd)}`) : null,
     sub.status === "trialing" && sub.trialEnd ? el("div", { class: "muted" }, `billing from ${date(sub.trialEnd)}`) : null,
-    el("div", { class: "muted" }, sub.id));
+    !sub.cancelAtPeriodEnd && sub.currentPeriodEnd ? el("div", { class: "muted" }, `period ends ${date(sub.currentPeriodEnd)}`) : null,
+    el("div", { class: "muted" }, `${sub.id} · ${sub.customer.id}`));
+}
+
+function billingCell(s) {
+  const conflicts = s.conflicts.length
+    ? el("div", { class: "bad" }, `Also claimed by ${s.conflicts.map((c) => `${c.id} (${c.customer.email || c.customer.id}, ${c.status})`).join(", ")}: unlink or fix in Stripe.`)
+    : null;
+  switch (s.state) {
+    case "rider":
+      return el("div", {}, el("span", { class: "pill muted" }, `rider of ${s.billedWith}`),
+        s.subscription ? el("div", { class: "muted" }, `${s.subscription.status} · ${s.subscription.customer.email || s.subscription.customer.id}`) : null);
+    case "exempt":
+      return el("div", {}, el("span", { class: "pill muted" }, "exempt"),
+        s.linked ? el("div", { class: "warn" }, `but linked to ${s.subscription.id}: unlink it`) : null, conflicts);
+    case "linked":
+      return el("div", {}, subscriptionSummary(s.subscription),
+        s.riders.length ? el("div", { class: "muted" }, `also pays for ${s.riders.join(", ")}`) : null, conflicts);
+    case "fallback":
+      return el("div", {},
+        el("span", { class: "pill warn" }, "not linked"),
+        el("div", {}, s.customer.email || s.customer.id, el("span", { class: "muted" }, " (catalog customer)")),
+        s.subscription
+          ? el("div", { class: "muted" }, `its subscription: ${s.subscription.id} (${s.subscription.status}${s.subscription.amount ? `, ${s.subscription.amount}` : ""})`)
+          : el("div", { class: "muted" }, "no subscription yet: send the join link"),
+        s.startsAt ? el("div", { class: "muted" }, `no charge before ${s.startsAt.slice(0, 10)}`) : null, conflicts);
+    default:
+      return el("div", {}, el("span", { class: "pill bad" }, "not signed up"),
+        el("div", { class: "muted" }, s.joinUrl ? "send the join link" : "no join link (SITE_BILLING_API_KEY not set)"), conflicts);
+  }
 }
 
 function row(s) {
   const own = !s.billedWith;
   const entitlementClass = s.entitlement === "active" ? "ok" : s.entitlement === "grace" ? "warn" : "bad";
+  const canLink = own && !s.exempt;
+  const canUnlink = own && (s.linked || s.conflicts.length > 0);
   return el("tr", {},
     el("td", {}, el("strong", {}, s.label), el("div", { class: "muted" }, s.id)),
     el("td", { class: "hosts" }, s.hosts.filter((h) => !h.startsWith("www.")).join(", ")),
-    el("td", {},
-      s.customer ? (s.customer.email || el("span", { class: "muted" }, "(no email)")) : el("span", { class: "muted" }, own ? "not set" : ""),
-      s.customer ? el("div", { class: "muted" }, `${s.customer.id} · ${s.billedWith ? `via ${s.billedWith}` : s.billingSource}`) : null,
-      s.startsAt && own ? el("div", { class: "muted" }, `no charge before ${s.startsAt.slice(0, 10)}`) : null,
-      s.conflicts.length ? el("div", { class: "bad" }, `also tagged on ${s.conflicts.map((c) => c.email || c.id).join(", ")}`) : null),
-    el("td", {}, subscriptionCell(s)),
+    el("td", {}, billingCell(s)),
     el("td", {},
       s.entitlement ? el("span", { class: `pill ${entitlementClass}` }, s.entitlement) : "",
       s.softBlocked ? el("div", { class: "bad" }, "soft-blocked") : null,
       s.composeDesired === "stopped" ? el("div", { class: "bad" }, "stopped") : null,
       s.pastDueSince ? el("div", { class: "muted" }, `past due since ${s.pastDueSince.slice(0, 10)}`) : null),
     el("td", {},
-      s.exempt ? el("span", { class: "pill muted" }, "exempt") : s.billingRequired ? el("span", { class: "pill warn" }, "enforced") : el("span", { class: "muted" }, "not enforced"),
-      s.billedWith ? el("div", { class: "muted" }, `billed with ${s.billedWith}`) : null),
+      s.exempt ? el("span", { class: "muted" }, "exempt") : s.billingRequired ? el("span", { class: "pill warn" }, "enforced") : el("span", { class: "muted" }, "not enforced")),
     el("td", {}, el("div", { class: "actions" },
-      own ? el("button", { type: "button", onclick: () => assign(s) }, "Assign email") : null,
-      own ? el("button", { type: "button", disabled: !s.customer, onclick: (e) => sendInvoice(e.target, s) }, "Send invoice") : null,
-      own && s.joinUrl ? el("button", { type: "button", onclick: () => copyJoin(s) }, "Copy join link") : null,
-      el("button", { type: "button", disabled: !s.customer, onclick: (e) => portal(e.target, s) }, "Open portal"))));
+      canLink ? el("button", { type: "button", "data-write": true, onclick: () => pick(s) }, s.linked ? "Change subscription" : "Link subscription") : null,
+      canUnlink ? el("button", { type: "button", "data-write": true, onclick: () => unlink(s) }, "Unlink") : null,
+      own && !s.exempt && s.joinUrl ? el("button", { type: "button", onclick: () => copyJoin(s) }, "Copy join link") : null,
+      own && s.customer ? el("button", { type: "button", "data-write": true, onclick: () => portal(s) }, "Open portal") : null)));
 }
 
 async function load() {
-  const data = await api("sites");
-  sites = data.sites;
+  data = await api("sites");
   $("who").textContent = data.admin ? `Signed in as ${data.admin}` : "";
   $("refreshed").textContent = [
     data.directoryRefreshedAt ? `Stripe read ${new Date(data.directoryRefreshedAt).toLocaleString()}` : "Stripe not read yet",
-    data.stripeConfigured ? null : "STRIPE_SECRET_KEY not set",
+    data.stripeMode ? `Stripe ${data.stripeMode}` : "STRIPE_SECRET_KEY not set",
     data.priceConfigured ? null : "shared price not configured",
   ].filter(Boolean).join(" · ");
-  $("sites").replaceChildren(...sites.map(row));
+  $("banner").className = data.readOnly ? "show" : "";
+  $("banner").textContent = data.readOnly
+    ? "Read-only preview: real Stripe data through a read-only key. Linking, unlinking, the backfill, the portal and join links are off; nothing here can change Stripe."
+    : "";
+  $("sites").replaceChildren(...data.sites.map(row));
+  setButtons(false);
 }
 
-function assign(site) {
-  $("assign-title").textContent = `Billing email for ${site.label}`;
-  $("assign-email").value = site.customer?.email || "";
-  $("assign-starts").value = "";
-  const dialog = $("assign");
-  dialog.onclose = () => {
-    if (dialog.returnValue !== "ok") return;
-    const email = $("assign-email").value.trim();
-    const startsAt = $("assign-starts").value.trim();
-    act(null, async () => {
-      const result = await confirmed("assign-email", { site: site.id, email, ...(startsAt ? { startsAt } : {}) });
-      if (!result) return "Cancelled.";
-      if (result.plan?.unchanged) return result.plan.summary;
-      return [`${site.label} now bills to ${result.customer.email}${result.created ? " (new Stripe customer)" : ""}.`, ...(result.warnings || [])].join("\n");
-    });
+function pick(site) {
+  const dialog = $("picker");
+  $("picker-title").textContent = `Link a Stripe subscription to ${site.label}${site.riders.length ? ` (with ${site.riders.join(", ")})` : ""}`;
+  $("picker-filter").value = "";
+  const render = () => {
+    const q = $("picker-filter").value.trim().toLowerCase();
+    const subs = data.subscriptions.filter((s) =>
+      !q || [s.id, s.status, s.customer.email, s.customer.name, s.customer.id, ...s.sites].some((v) => String(v || "").toLowerCase().includes(q)));
+    $("picker-list").replaceChildren(subs.length
+      ? el("table", {},
+        el("thead", {}, el("tr", {}, ["Customer", "Status", "Amount", "Period ends", "Linked to", ""].map((h) => el("th", {}, h)))),
+        el("tbody", {}, subs.map((s) => el("tr", {},
+          el("td", {}, s.customer.name || "", el("div", {}, s.customer.email || el("span", { class: "muted" }, "(no email)")), el("div", { class: "muted" }, s.id)),
+          el("td", {}, el("span", { class: `pill ${statusClass(s.status)}` }, s.status), s.cancelAtPeriodEnd ? el("div", { class: "warn" }, "ending") : null),
+          el("td", {}, s.amount || ""),
+          el("td", {}, date(s.currentPeriodEnd)),
+          el("td", {}, s.sites.length ? s.sites.join(", ") : el("span", { class: "muted" }, "nothing")),
+          el("td", {}, el("button", {
+            type: "button",
+            disabled: ["canceled", "incomplete_expired"].includes(s.status),
+            onclick: () => {
+              dialog.close();
+              act(async () => {
+                const result = await confirmed("link", { site: site.id, subscription: s.id });
+                if (!result) return "Cancelled.";
+                if (result.plan?.unchanged) return result.plan.summary;
+                return [`${site.label} is now linked to ${result.subscription.id} (${result.subscription.customer.email || result.subscription.customer.id}).`, ...(result.warnings || [])].join("\n");
+              });
+            },
+          }, "Link"))))))
+      : el("p", { class: "muted" }, "No subscriptions match. Reconcile to re-read Stripe."));
   };
+  $("picker-filter").oninput = render;
+  render();
   dialog.showModal();
 }
 
-function sendInvoice(button, site) {
-  act(button, async () => {
-    const result = await confirmed("send-invoice", { site: site.id });
+function unlink(site) {
+  act(async () => {
+    const result = await confirmed("unlink", { site: site.id });
     if (!result) return "Cancelled.";
-    if (result.trialEnd) return `Subscription ${result.subscription.id} started for ${site.label}; Stripe sends the first invoice on ${date(result.trialEnd)}.`;
-    return `Subscription ${result.subscription.id} started for ${site.label}. ${result.emailed ? "Stripe emailed the invoice." : "Invoice not emailed yet (Stripe sends it when it finalizes)."}${result.invoice?.url ? `\n${result.invoice.url}` : ""}`;
+    if (result.plan?.unchanged) return result.plan.summary;
+    return [`${site.label} unlinked from ${result.from.map((s) => s.id).join(", ")}.`, ...(result.warnings || [])].join("\n");
   });
 }
 
@@ -148,13 +201,13 @@ async function copyJoin(site) {
   }
 }
 
-function portal(button, site) {
+function portal(site) {
   if (!window.confirm(`Open the Stripe billing portal as ${site.customer?.email || site.label}'s customer? It creates a short-lived portal session in Stripe.`)) return;
   // Open the tab now, while the click still counts as a user gesture, and point it at Stripe once the
   // session exists.
   const tab = window.open("about:blank", "_blank");
   if (tab) tab.opener = null;
-  act(button, async () => {
+  act(async () => {
     try {
       const result = await api("portal-session", { site: site.id });
       if (tab) tab.location = result.url;
@@ -167,17 +220,20 @@ function portal(button, site) {
   });
 }
 
-$("reconcile").addEventListener("click", (e) => act(e.target, async () => {
+$("reconcile").addEventListener("click", () => act(async () => {
   const result = await api("reconcile", {});
   const errors = result.results.filter((r) => r.error);
   return `Reconciled ${result.results.length} sites with Stripe.${errors.length ? ` Errors: ${errors.map((r) => `${r.id}: ${r.error}`).join("; ")}` : ""}`;
 }));
 
-$("backfill").addEventListener("click", (e) => act(e.target, async () => {
+$("backfill").addEventListener("click", () => act(async () => {
   const result = await confirmed("backfill", {});
   if (!result) return "Cancelled.";
   if (result.plan) return result.plan.summary;
-  return result.results.map((r) => `${r.site}: ${r.ok ? "tagged" : r.error}`).join("\n") || "Nothing to do.";
+  return [
+    ...result.results.map((r) => `${r.sites.join(" + ")} → ${r.subscriptionId}: ${r.ok ? "linked" : r.error}`),
+    ...(result.skipped || []).map((k) => `${k.site}: skipped, ${k.reason}`),
+  ].join("\n") || "Nothing to do.";
 }));
 
 load().catch((error) => say(error.message, true));

@@ -38,8 +38,8 @@ function resolveBilledWith(sites, file) {
 
 /**
  * The catalog with Stripe's view of who pays for what laid over it (lib/stripe-directory.js): a site's
- * stripeCustomerId / stripeSubscriptionId / subscriptionStartsAt come from the customer tagged
- * wl_site=<id> when there is one, else from the file (the SITE_BILLING_CLIENTS_JSON fallback).
+ * stripeCustomerId / stripeSubscriptionId come from the subscription whose metadata site_ids names it
+ * when there is one, else from the file (the SITE_BILLING_CLIENTS_JSON fallback).
  * Pass { overlay: false } for the file as deployed.
  */
 function loadCatalog({ overlay = true } = {}) {
@@ -103,9 +103,9 @@ function catalogCustomerIds() {
   return loadCatalog({ overlay: false }).sites.map((s) => s.stripeCustomerId).filter(Boolean);
 }
 
-/** Re-read Stripe's wl_site tags and subscriptions into the directory the catalog overlays. */
-async function refreshFromStripe(stripe) {
-  return directory.refresh({ stripe, priceId: module.exports.sharedPriceId(), catalogCustomerIds: catalogCustomerIds() });
+/** Re-read Stripe's subscriptions (and their site_ids metadata) into the directory the catalog overlays. */
+async function refreshFromStripe(stripe, { now } = {}) {
+  return directory.refresh({ stripe, priceId: module.exports.sharedPriceId(), catalogCustomerIds: catalogCustomerIds(), now });
 }
 
 function policy() {

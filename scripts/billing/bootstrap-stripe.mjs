@@ -26,11 +26,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 
-// customer.* keep site-billing's wl_site directory current (packages/site-billing/lib/stripe-directory.js).
+// customer.subscription.* also keep site-billing's directory of which subscription pays for which site
+// current (subscription metadata site_ids; packages/site-billing/lib/stripe-directory.js).
 const WEBHOOK_EVENTS = [
-  "customer.created",
-  "customer.updated",
-  "customer.deleted",
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
@@ -315,6 +313,7 @@ async function ensureSubscription(site, customerId, priceId) {
     customer: customerId,
     "items[0][price]": priceId,
     "metadata[wlSiteId]": site.id,
+    "metadata[site_ids]": site.id,
     collection_method: "send_invoice",
     days_until_due: "7",
   });

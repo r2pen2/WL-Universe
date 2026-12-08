@@ -13,8 +13,8 @@ async function reconcileFromStripe({ stripe } = {}) {
   stripe = stripe || getStripe();
   const results = [];
 
-  // Who pays for which site comes from Stripe's wl_site tags (lib/stripe-directory.js); re-read them
-  // first. On failure keep going with the cached directory / catalog fallback.
+  // Who pays for which site comes from Stripe subscriptions' site_ids metadata (lib/stripe-directory.js);
+  // re-read it first. On failure keep going with the cached directory / catalog fallback.
   let directory = null;
   try {
     const d = await catalog.refreshFromStripe(stripe);

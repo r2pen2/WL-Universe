@@ -20,12 +20,14 @@
   .actions { display: flex; flex-wrap: wrap; gap: .3rem; }
   button { font: inherit; font-size: .85rem; padding: .2rem .55rem; cursor: pointer; }
   button[disabled] { cursor: default; opacity: .5; }
+  #banner { display: none; margin-top: 1rem; padding: .6rem .8rem; border: 1px solid var(--warn); color: var(--warn); border-radius: .4rem; }
+  #banner.show { display: block; }
   #message { margin-top: 1rem; white-space: pre-wrap; }
   #message.error { color: var(--bad); }
-  dialog { max-width: 30rem; }
-  dialog label { display: block; margin: .6rem 0 .2rem; }
-  dialog input { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; }
+  dialog { max-width: min(60rem, 95vw); }
+  dialog input { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; margin: .6rem 0 0; }
   dialog menu { display: flex; justify-content: flex-end; gap: .5rem; padding: 0; margin: 1rem 0 0; }
+  #picker-list { max-height: 60vh; overflow: auto; }
 </style>
 </head>
 <body>
@@ -34,39 +36,35 @@
   <span class="muted" id="who"></span>
   <span class="muted" id="refreshed"></span>
   <button id="reconcile" type="button">Reconcile now</button>
-  <button id="backfill" type="button">Tag catalog customers in Stripe</button>
+  <button id="backfill" type="button" data-write>Link catalog customers' subscriptions</button>
 </header>
+<div id="banner" role="note"></div>
 <div id="message" role="status"></div>
 <table>
   <thead>
     <tr>
       <th>Site</th>
       <th>Hosts</th>
-      <th>Billing email</th>
-      <th>Subscription</th>
-      <th>Entitlement</th>
       <th>Billing</th>
+      <th>Entitlement</th>
+      <th>Enforcement</th>
       <th>Actions</th>
     </tr>
   </thead>
-  <tbody id="sites"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  <tbody id="sites"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
 </table>
 <p class="muted">
-  Which Stripe customer pays for a site is the customer's <code>wl_site</code> metadata (comma-separated site ids).
-  "catalog" means the site isn't tagged in Stripe yet and comes from the deployed catalog (SITE_BILLING_CLIENTS_JSON).
+  A site is linked to the Stripe subscription whose metadata <code>site_ids</code> lists it (comma-separated
+  site ids; <code>wlSiteId</code> is the paying site). The customer and email come from that subscription.
+  "Not linked" means only the deployed catalog (SITE_BILLING_CLIENTS_JSON) names a customer for it.
 </p>
 
-<dialog id="assign">
-  <form method="dialog" id="assign-form">
-    <strong id="assign-title">Assign billing email</strong>
-    <label for="assign-email">Billing email</label>
-    <input id="assign-email" type="email" required autocomplete="off">
-    <label for="assign-starts">No charge before (optional, YYYY-MM-DD)</label>
-    <input id="assign-starts" type="text" placeholder="keep current" autocomplete="off">
-    <menu>
-      <button value="cancel" formnovalidate>Cancel</button>
-      <button value="ok" id="assign-ok">Continue</button>
-    </menu>
+<dialog id="picker">
+  <form method="dialog">
+    <strong id="picker-title">Link a subscription</strong>
+    <input id="picker-filter" type="search" placeholder="Filter by name, email, status or site" autocomplete="off">
+    <div id="picker-list"></div>
+    <menu><button value="cancel">Cancel</button></menu>
   </form>
 </dialog>
 

@@ -4,19 +4,19 @@ const express = require("express");
 const catalog = require("./catalog");
 const directory = require("./stripe-directory");
 const { readState } = require("./entitlement");
-const { joinUrl, trialEnd } = require("./join");
+const { joinUrl } = require("./join");
 const { createPortalSession } = require("./portal");
 const { reconcileFromStripe } = require("./reconcile");
 const { getStripe } = require("./stripe-client");
 const { requireAdmin, requireSameOrigin } = require("./admin-auth");
+const { isReadOnly, assertWritable } = require("./read-only");
 const logger = require("./logger");
 
-// billing.joed.dev/admin: who pays for each site, and the few actions Joe needs (lib/admin-auth.js gates it).
-// Every action that writes to Stripe is two calls: without { confirm: true } it only returns the plan
-// (what it would create or change, as a sentence for the confirm dialog); with it, it does it.
-
-const EMAIL_RE = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
-const DAYS_UNTIL_DUE = 7; // as scripts/billing/bootstrap-stripe.mjs
+// billing.joed.dev/admin: which Stripe subscription pays for each site, and the few actions Joe needs
+// (lib/admin-auth.js gates it). The link between a site and a subscription is the subscription's metadata
+// site_ids / wlSiteId (lib/stripe-directory.js). Every action that writes to Stripe is two calls: without
+// { confirm: true } it only returns the plan (a sentence for the confirm dialog); with it, it does it.
+// SITE_BILLING_READ_ONLY=true (the PR preview on a read-only live key) refuses every write with a 409.
 
 function fail(statusCode, message) {
   const err = new Error(message);
@@ -36,10 +36,26 @@ function safeJoinUrl(siteId) {
   }
 }
 
-const fmtDate = (unix) => new Date(unix * 1000).toISOString().slice(0, 10);
+function money(sub) {
+  if (!sub || sub.amount == null) return null;
+  const value = (sub.amount / 100).toFixed(sub.amount % 100 ? 2 : 0);
+  const unit = (sub.currency || "usd").toUpperCase() === "USD" ? `$${value}` : `${value} ${String(sub.currency).toUpperCase()}`;
+  if (!sub.interval) return unit;
+  return `${unit}/${sub.intervalCount > 1 ? `${sub.intervalCount} ${sub.interval}s` : sub.interval}`;
+}
+
+function stripeMode() {
+  const key = process.env.STRIPE_SECRET_KEY || "";
+  if (/^(sk|rk)_live_/.test(key)) return key.startsWith("rk_") ? "live (restricted key)" : "live";
+  if (/^(sk|rk)_test_/.test(key)) return "test";
+  return key ? "unknown" : null;
+}
+
+const riderIds = (siteId) => catalog.listSites().filter((s) => s.billedWith === siteId).map((s) => s.id);
+const isRider = (siteId) => Boolean(catalog.getSite(siteId)?.billedWith);
 
 /** A site that has its own payment (not billedWith another). */
-function billableSite(siteId) {
+function ownSite(siteId) {
   const site = catalog.getSite(siteId);
   if (!site) throw fail(404, `Unknown site '${siteId}'.`);
   if (site.billedWith) {
@@ -52,26 +68,62 @@ async function refresh(stripe) {
   return catalog.refreshFromStripe(stripe);
 }
 
-/** The admin table: catalog + Stripe directory + entitlement state. Reads caches only. */
+/** A subscription from the directory as the page shows it. */
+function describeSubscription(dir, sub) {
+  if (!sub) return null;
+  const customer = dir.customers[sub.customerId] || { id: sub.customerId, email: null, name: null };
+  return {
+    id: sub.id,
+    status: sub.status,
+    cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+    currentPeriodEnd: sub.currentPeriodEnd,
+    trialEnd: sub.trialEnd,
+    created: sub.created,
+    amount: money(sub),
+    sites: sub.sites,
+    linkedSites: Object.entries(dir.bySite).filter(([, e]) => e.subscriptionId === sub.id).map(([site]) => site),
+    customer,
+  };
+}
+
+const subLabel = (s) => `${s.id} (${s.customer.name ? `${s.customer.name} ` : ""}${s.customer.email ? `<${s.customer.email}>` : s.customer.id}, ${s.status}${s.amount ? `, ${s.amount}` : ""})`;
+
+/**
+ * The admin table: catalog + Stripe directory + entitlement state. Reads caches only. `state` says what
+ * the row is: "linked" (a subscription's site_ids names it), "exempt", "rider" (billed with another site),
+ * "fallback" (only a customer id from SITE_BILLING_CLIENTS_JSON) or "not_signed_up".
+ */
 function siteRows() {
   const dir = directory.snapshot();
   const state = readState();
   return catalog.listSites().map((site) => {
+    const payer = site.billedWith || site.id;
+    const linkedId = site.billingSource === "subscription" ? dir.bySite[payer]?.subscriptionId : null;
+    const fallbackId = site.billingSource === "catalog" ? dir.byCustomer[site.stripeCustomerId] : null;
+    const subscription = describeSubscription(dir, dir.subscriptions[linkedId || fallbackId]);
     const customerId = site.stripeCustomerId || null;
-    const cached = customerId ? dir.customers[customerId] : null;
-    const st = state.sites[site.id] || {};
     const entry = site.billedWith ? null : dir.bySite[site.id];
+    const st = state.sites[site.id] || {};
+    let rowState;
+    if (site.billedWith) rowState = "rider";
+    else if (site.exempt) rowState = "exempt";
+    else if (linkedId) rowState = "linked";
+    else if (customerId) rowState = "fallback";
+    else rowState = "not_signed_up";
     return {
       id: site.id,
       label: site.label || site.id,
       hosts: site.hosts || [],
+      state: rowState,
       billedWith: site.billedWith || null,
+      riders: site.billedWith ? [] : riderIds(site.id),
       billingRequired: Boolean(site.billingRequired),
       exempt: Boolean(site.exempt),
       billingSource: site.billingSource || null,
-      customer: customerId ? { id: customerId, email: cached?.email || null, name: cached?.name || null } : null,
-      conflicts: (entry?.conflicts || []).map((id) => ({ id, email: dir.customers[id]?.email || null })),
-      subscription: customerId ? dir.subscriptions[customerId] || null : null,
+      linked: Boolean(linkedId),
+      customer: customerId ? dir.customers[customerId] || { id: customerId, email: null, name: null } : null,
+      subscription,
+      conflicts: (entry?.conflicts || []).map((id) => describeSubscription(dir, dir.subscriptions[id])).filter(Boolean),
       startsAt: site.subscriptionStartsAt || null,
       entitlement: st.entitlement || null,
       stripeStatus: st.stripeStatus || null,
@@ -83,260 +135,218 @@ function siteRows() {
   });
 }
 
+/** Every subscription in the directory for the "Link subscription" picker: live first, then newest. */
+function subscriptionChoices() {
+  const dir = directory.snapshot();
+  return Object.values(dir.subscriptions)
+    .sort((a, b) => Number(directory.isEnded(a)) - Number(directory.isEnded(b)) || b.created - a.created)
+    .map((sub) => describeSubscription(dir, sub));
+}
+
 function overview(adminEmail) {
   const dir = directory.snapshot();
   return {
     ok: true,
     admin: adminEmail || null,
+    readOnly: isReadOnly(),
     stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
+    stripeMode: stripeMode(),
     priceConfigured: Boolean(catalog.sharedPriceId()),
     product: catalog.loadCatalog().product,
     directoryRefreshedAt: dir.refreshedAt,
     sites: siteRows(),
+    subscriptions: subscriptionChoices(),
   };
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Assign email
+// Metadata edits
 
-function pickCustomer(found, siteId) {
-  const live = found.filter((c) => !c.deleted);
-  const score = (c) => {
-    const sites = directory.parseSites(c.metadata);
-    return sites.includes(siteId) ? 2 : sites.length ? 1 : 0;
-  };
-  live.sort((a, b) => score(b) - score(a) || (b.created || 0) - (a.created || 0));
-  return live[0] || null;
+/** Write `sites` into a subscription's metadata, merged with what Stripe has now or with them removed. */
+async function editSubscriptionSites(stripe, subscriptionId, { add = [], remove = [] }) {
+  const fresh = await stripe.subscriptions.retrieve(subscriptionId);
+  const current = directory.parseSites(fresh.metadata);
+  const next = [...current.filter((s) => !remove.includes(s)), ...add];
+  const metadata = directory.metadataFor(next, fresh.metadata?.[directory.PRIMARY_KEY], isRider);
+  await stripe.subscriptions.update(subscriptionId, { metadata });
+  return metadata;
 }
 
-async function planAssign({ site: siteId, email, startsAt } = {}, { stripe }) {
-  billableSite(siteId);
-  const wanted = String(email || "").trim().toLowerCase();
-  if (!EMAIL_RE.test(wanted)) throw fail(400, "Enter a valid email address.");
-  if (startsAt != null && startsAt !== "" && Number.isNaN(Date.parse(startsAt))) {
-    throw fail(400, "Billing start must be a date like 2027-01-31.");
-  }
+/**
+ * Other live subscriptions that claim any of `group`. Ended ones keep their metadata: Stripe doesn't let
+ * a cancelled subscription be edited, and a live one always wins over them (lib/stripe-directory.js).
+ */
+function claimants(dir, group, exceptId) {
+  return Object.values(dir.subscriptions)
+    .filter((s) => s.id !== exceptId && !directory.isEnded(s) && s.sites.some((x) => group.includes(x)))
+    .map((s) => describeSubscription(dir, s));
+}
+
+function stillBillingWarning(sub, group) {
+  if (directory.isEnded(sub) || sub.cancelAtPeriodEnd) return null;
+  if (!sub.sites.every((x) => group.includes(x))) return null;
+  return `${sub.id} (${sub.customer.email || sub.customer.id}) pays for no other site afterwards but isn't cancelled: cancel it in Stripe if they shouldn't keep paying.`;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Link subscription
+
+async function planLink({ site: siteId, subscription: subscriptionId } = {}, { stripe }) {
+  assertWritable();
+  const site = ownSite(siteId);
+  const label = site.label || site.id;
+  if (site.exempt) throw fail(409, `${label} is billing exempt; it isn't linked to a subscription.`);
+  if (!/^sub_[A-Za-z0-9]+$/.test(String(subscriptionId || ""))) throw fail(400, "Pick a Stripe subscription (sub_...).");
 
   await refresh(stripe);
-  const site = catalog.getSite(siteId);
   const dir = directory.snapshot();
-
-  // Stripe's email filter is case-sensitive; try what was typed and the lower-case form.
-  const typed = String(email).trim();
-  const found = await directory.listAll((p) => stripe.customers.list(p), { email: typed });
-  if (typed !== wanted) found.push(...(await directory.listAll((p) => stripe.customers.list(p), { email: wanted })));
-  const target = pickCustomer(found, siteId);
-
-  // Every customer now tagged with this site loses the tag (normally just one).
-  const taggedNow = Object.values(dir.customers).filter((c) => c.sites.includes(siteId));
-  const removeFrom = taggedNow.filter((c) => !target || c.id !== target.id).map((c) => ({ id: c.id, email: c.email }));
-  const fromCustomer = site.stripeCustomerId
-    ? { id: site.stripeCustomerId, email: dir.customers[site.stripeCustomerId]?.email || null, source: site.billingSource }
-    : null;
-  const unchanged = Boolean(target && fromCustomer && target.id === fromCustomer.id && site.billingSource === "stripe" && !removeFrom.length);
-
-  // Keep a known "no charge until" date with the site when it moves to a customer that has none.
-  let writeStartsAt;
-  if (startsAt != null) writeStartsAt = String(startsAt).trim();
-  else if (site.subscriptionStartsAt && !(target && target.metadata?.[directory.STARTS_KEY])) writeStartsAt = site.subscriptionStartsAt;
-
-  const warnings = [];
-  if (fromCustomer && (!target || fromCustomer.id !== target.id)) {
-    const sub = dir.subscriptions[fromCustomer.id];
-    if (sub && !directory.ENDED_STATUSES.has(sub.status) && !sub.cancelAtPeriodEnd) {
-      warnings.push(
-        `${fromCustomer.email || fromCustomer.id} still has subscription ${sub.id} (${sub.status}). It isn't cancelled: do that in Stripe if they shouldn't keep paying.`,
-      );
-    }
+  let raw;
+  try {
+    raw = await stripe.subscriptions.retrieve(subscriptionId, { expand: ["customer"] });
+  } catch (error) {
+    if (error.statusCode === 404 || error.code === "resource_missing") throw fail(404, `No Stripe subscription ${subscriptionId}.`);
+    throw error;
   }
-  if (target && writeStartsAt !== undefined && target.metadata?.[directory.STARTS_KEY] && writeStartsAt !== target.metadata[directory.STARTS_KEY]) {
-    warnings.push(`This changes the billing start date for every site on ${target.email}.`);
-  }
+  if (directory.isEnded(raw)) throw fail(409, `${subscriptionId} has ended (${raw.status}); link a live subscription.`);
 
-  const label = site.label || site.id;
+  const target = directory.summarizeSubscription(raw);
+  const customer = raw.customer && typeof raw.customer === "object" ? raw.customer : { id: target.customerId };
+  const group = [site.id, ...riderIds(site.id)];
+  const metadata = directory.metadataFor([...target.sites, ...group], target.primary, isRider);
+  const removeFrom = claimants(dir, group, target.id);
+  const unchanged = group.every((s) => target.sites.includes(s)) && metadata[directory.PRIMARY_KEY] === target.primary && !removeFrom.length;
+
+  const warnings = removeFrom.map((s) => stillBillingWarning(s, group)).filter(Boolean);
+  const others = target.sites.filter((s) => !group.includes(s));
+  const who = `${customer.name ? `${customer.name} ` : ""}${customer.email ? `<${customer.email}>` : customer.id}`;
   let summary;
-  if (unchanged && writeStartsAt === undefined) summary = `${label} already bills to ${target.email}. Nothing to change.`;
-  else if (target) summary = `Bill ${label} to the existing Stripe customer ${target.name ? `${target.name} ` : ""}<${target.email}> (${target.id}).`;
-  else summary = `Create a new Stripe customer "${label}" <${wanted}> and bill ${label} to it.`;
-  if (removeFrom.length) summary += ` Remove ${label} from ${removeFrom.map((c) => c.email || c.id).join(", ")}.`;
-  if (writeStartsAt) summary += ` No charge before ${writeStartsAt}.`;
-
+  if (unchanged) summary = `${label} is already linked to ${target.id} (${who}). Nothing to change.`;
+  else {
+    summary = `Link ${group.join(" + ")} to ${who}'s subscription ${target.id} (${target.status}${money(target) ? `, ${money(target)}` : ""})`;
+    summary += others.length ? `, alongside ${others.join(", ")}.` : ".";
+    summary += ` Its site_ids becomes "${metadata[directory.SITE_IDS_KEY]}".`;
+    if (removeFrom.length) summary += ` Remove ${label} from ${removeFrom.map((s) => `${s.id} (${s.customer.email || s.customer.id})`).join(", ")}.`;
+  }
   return {
-    site: siteId,
-    email: wanted,
-    target: target
-      ? { id: target.id, email: target.email, name: target.name || null, metadata: target.metadata || {} }
-      : { create: true, name: label },
-    from: fromCustomer,
-    removeFrom,
-    startsAt: writeStartsAt,
-    unchanged: unchanged && writeStartsAt === undefined,
+    site: site.id,
+    sites: group,
+    subscription: { id: target.id, status: target.status, customer: { id: customer.id, email: customer.email || null, name: customer.name || null } },
+    metadata,
+    removeFrom: removeFrom.map((s) => ({ id: s.id, email: s.customer.email })),
+    unchanged,
     warnings,
     summary,
   };
 }
 
-async function assignEmail(input = {}, { stripe }) {
-  const plan = await planAssign(input, { stripe });
-  if (input.confirm !== true || plan.unchanged) {
-    return { ok: true, needsConfirm: !plan.unchanged, plan: { ...plan, target: { ...plan.target, metadata: undefined } } };
-  }
-  const startsMeta = plan.startsAt !== undefined ? { [directory.STARTS_KEY]: plan.startsAt } : {};
-
-  let customerId;
-  let created = false;
-  if (plan.target.create) {
-    const customer = await stripe.customers.create({
-      email: plan.email,
-      name: plan.target.name,
-      metadata: { [directory.SITE_KEY]: plan.site, ...startsMeta },
-    });
-    customerId = customer.id;
-    created = true;
-  } else {
-    customerId = plan.target.id;
-    const sites = directory.parseSites(plan.target.metadata);
-    await stripe.customers.update(customerId, {
-      metadata: { [directory.SITE_KEY]: directory.formatSites([...sites, plan.site]), ...startsMeta },
-    });
-  }
-
-  for (const old of plan.removeFrom) {
-    const fresh = await stripe.customers.retrieve(old.id);
-    const rest = directory.parseSites(fresh.metadata).filter((s) => s !== plan.site);
-    await stripe.customers.update(old.id, { metadata: { [directory.SITE_KEY]: directory.formatSites(rest) } });
-  }
-
+async function linkSubscription(input = {}, { stripe }) {
+  const plan = await planLink(input, { stripe });
+  if (input.confirm !== true || plan.unchanged) return { ok: true, needsConfirm: !plan.unchanged, plan };
+  await editSubscriptionSites(stripe, plan.subscription.id, { add: plan.sites });
+  for (const old of plan.removeFrom) await editSubscriptionSites(stripe, old.id, { remove: plan.sites });
   await refresh(stripe);
-  logger.info("admin_assign_email", { site: plan.site, customer: customerId, created, removedFrom: plan.removeFrom.map((c) => c.id) });
-  return { ok: true, site: plan.site, customer: { id: customerId, email: plan.email }, created, removedFrom: plan.removeFrom, warnings: plan.warnings };
+  logger.info("admin_link_subscription", { site: plan.site, subscription: plan.subscription.id, removedFrom: plan.removeFrom.map((s) => s.id) });
+  return { ok: true, site: plan.site, subscription: plan.subscription, removedFrom: plan.removeFrom, warnings: plan.warnings };
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Send invoice
+// Unlink
 
-async function planInvoice({ site: siteId } = {}, { stripe, now = Date.now() }) {
-  billableSite(siteId);
-  await refresh(stripe);
-  const site = catalog.getSite(siteId);
+async function planUnlink({ site: siteId } = {}, { stripe }) {
+  assertWritable();
+  const site = ownSite(siteId); // exempt sites can be unlinked too, in case one got linked
   const label = site.label || site.id;
-  if (site.exempt) throw fail(409, `${label} is billing exempt; it doesn't get invoiced.`);
-  if (!site.stripeCustomerId) throw fail(409, `${label} has no billing customer yet. Assign an email first.`);
-  const price = catalog.sharedPriceId();
-  if (!price) throw fail(503, "The shared hosting price isn't configured yet (catalog product.stripePriceId).");
-
-  const customer = await stripe.customers.retrieve(site.stripeCustomerId);
-  if (!customer || customer.deleted) throw fail(409, `Stripe customer ${site.stripeCustomerId} was deleted. Assign an email again.`);
-  if (!customer.email) throw fail(409, `Stripe customer ${customer.id} has no email, so Stripe can't send it an invoice.`);
-
-  const subs = await directory.listAll((p) => stripe.subscriptions.list(p), { customer: customer.id, status: "all" });
-  const current = subs.find((s) => !directory.ENDED_STATUSES.has(s.status) && !s.cancel_at_period_end);
-  if (current) {
-    throw fail(409, `${label} already has a subscription (${current.id}, ${current.status}) on ${customer.email}. Not creating another.`);
-  }
-
-  const riders = catalog.listSites().filter((s) => s.billedWith === site.id).map((s) => s.id);
-  const siteIds = [site.id, ...riders].join(",");
-  const end = trialEnd(site, now);
-  const params = {
-    customer: customer.id,
-    items: [{ price }],
-    collection_method: "send_invoice",
-    days_until_due: DAYS_UNTIL_DUE,
-    metadata: { wlSiteId: site.id, site_ids: siteIds },
-    ...(end ? { trial_end: end } : {}),
-  };
-  const product = catalog.loadCatalog().product;
-  const amount = `$${product.monthlyRetainerUsd}/month`;
-  const summary = end
-    ? `Start ${product.name} (${amount}) for ${label} on ${customer.email}. No charge until ${fmtDate(end)}; Stripe emails the first invoice then, due in ${DAYS_UNTIL_DUE} days.`
-    : `Start ${product.name} (${amount}) for ${label} and have Stripe email the first invoice to ${customer.email} now, due in ${DAYS_UNTIL_DUE} days.`;
-  return { site: site.id, email: customer.email, params, trialEnd: end, summary };
-}
-
-async function sendInvoice(input = {}, { stripe, now = Date.now() }) {
-  const plan = await planInvoice(input, { stripe, now });
-  if (input.confirm !== true) return { ok: true, needsConfirm: true, plan };
-
-  // Same site within ten minutes = same request (a double click), not a second subscription.
-  const subscription = await stripe.subscriptions.create(
-    { ...plan.params, expand: ["latest_invoice"] },
-    { idempotencyKey: `wl-admin-invoice:${plan.site}:${Math.floor(now / 600000)}` },
-  );
-
-  let invoice = subscription.latest_invoice && typeof subscription.latest_invoice === "object" ? subscription.latest_invoice : null;
-  let emailed = false;
-  if (!plan.trialEnd && invoice && invoice.amount_due > 0) {
-    if (invoice.status === "draft") invoice = await stripe.invoices.finalizeInvoice(invoice.id);
-    if (invoice.status === "open") {
-      invoice = await stripe.invoices.sendInvoice(invoice.id);
-      emailed = true;
-    }
-  }
-
-  await refresh(stripe);
-  logger.info("admin_send_invoice", { site: plan.site, subscription: subscription.id, emailed, trialEnd: plan.trialEnd });
-  return {
-    ok: true,
-    site: plan.site,
-    subscription: { id: subscription.id, status: subscription.status },
-    invoice: invoice ? { id: invoice.id, status: invoice.status, url: invoice.hosted_invoice_url || null } : null,
-    emailed,
-    trialEnd: plan.trialEnd,
-  };
-}
-
-// ---------------------------------------------------------------------------------------------------
-// Backfill: tag the customers the private catalog (SITE_BILLING_CLIENTS_JSON) names, once.
-
-async function planBackfill({ stripe }) {
   await refresh(stripe);
   const dir = directory.snapshot();
-  const todo = catalog
-    .loadCatalog({ overlay: false })
-    .sites.filter((s) => !s.billedWith && s.stripeCustomerId && !dir.bySite[s.id])
-    .map((s) => ({
-      site: s.id,
-      customerId: s.stripeCustomerId,
-      email: dir.customers[s.stripeCustomerId]?.email || null,
-      startsAt: s.subscriptionStartsAt || null,
-    }));
-  const summary = todo.length
-    ? `Tag ${todo.length} Stripe customer(s) with wl_site: ${todo.map((t) => `${t.site} → ${t.email || t.customerId}`).join("; ")}.`
-    : "Every site in the deployed catalog is already tagged in Stripe. Nothing to do.";
-  return { todo, summary };
+  const group = [site.id, ...riderIds(site.id)];
+  const from = claimants(dir, group, null);
+  const warnings = from.map((s) => stillBillingWarning(s, group)).filter(Boolean);
+  const summary = from.length
+    ? `Unlink ${group.join(" + ")} from ${from.map(subLabel).join(", ")}. The subscription itself isn't changed or cancelled.`
+    : `${label} isn't linked to any live subscription. Nothing to change.`;
+  return { site: site.id, sites: group, from: from.map((s) => ({ id: s.id, email: s.customer.email })), unchanged: !from.length, warnings, summary };
+}
+
+async function unlinkSubscription(input = {}, { stripe }) {
+  const plan = await planUnlink(input, { stripe });
+  if (input.confirm !== true || plan.unchanged) return { ok: true, needsConfirm: !plan.unchanged, plan };
+  for (const sub of plan.from) await editSubscriptionSites(stripe, sub.id, { remove: plan.sites });
+  await refresh(stripe);
+  logger.info("admin_unlink_subscription", { site: plan.site, from: plan.from.map((s) => s.id) });
+  return { ok: true, site: plan.site, from: plan.from, warnings: plan.warnings };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Backfill: link each site the private catalog (SITE_BILLING_CLIENTS_JSON) names a customer for, when that
+// customer has exactly one live subscription and it isn't linked to any site yet.
+
+async function planBackfill({ stripe }) {
+  assertWritable();
+  await refresh(stripe);
+  const dir = directory.snapshot();
+  const bySub = new Map();
+  const skipped = [];
+  for (const s of catalog.loadCatalog({ overlay: false }).sites) {
+    if (s.billedWith || !s.stripeCustomerId || dir.bySite[s.id]) continue;
+    if (s.exempt) {
+      skipped.push({ site: s.id, reason: "billing exempt" });
+      continue;
+    }
+    const live = Object.values(dir.subscriptions).filter((x) => x.customerId === s.stripeCustomerId && !directory.isEnded(x));
+    const email = dir.customers[s.stripeCustomerId]?.email || s.stripeCustomerId;
+    if (live.length !== 1) {
+      skipped.push({
+        site: s.id,
+        reason: live.length ? `${email} has ${live.length} live subscriptions; link the right one by hand` : `${email} has no live subscription (send the join link)`,
+      });
+      continue;
+    }
+    const [sub] = live;
+    if (sub.sites.length) {
+      skipped.push({ site: s.id, reason: `${email}'s subscription ${sub.id} is already linked to ${sub.sites.join(", ")}; link by hand` });
+      continue;
+    }
+    const item = bySub.get(sub.id) || { subscriptionId: sub.id, email: dir.customers[sub.customerId]?.email || null, sites: [] };
+    item.sites.push(s.id, ...riderIds(s.id));
+    bySub.set(sub.id, item);
+  }
+  const todo = [...bySub.values()];
+  let summary = todo.length
+    ? `Link ${todo.length} subscription(s): ${todo.map((t) => `${t.sites.join(" + ")} → ${t.subscriptionId} (${t.email || "no email"})`).join("; ")}.`
+    : "No catalog customer has a single live, unlinked subscription. Nothing to do.";
+  if (skipped.length) summary += `\nSkipped: ${skipped.map((k) => `${k.site}: ${k.reason}`).join("; ")}.`;
+  return { todo, skipped, summary };
 }
 
 async function backfill(input = {}, { stripe }) {
   const plan = await planBackfill({ stripe });
   if (input.confirm !== true || !plan.todo.length) return { ok: true, needsConfirm: plan.todo.length > 0, plan };
-  const byCustomer = new Map();
-  for (const t of plan.todo) byCustomer.set(t.customerId, [...(byCustomer.get(t.customerId) || []), t]);
   const results = [];
-  for (const [customerId, items] of byCustomer) {
+  for (const t of plan.todo) {
     try {
-      const customer = await stripe.customers.retrieve(customerId);
-      if (!customer || customer.deleted) throw new Error("customer was deleted");
-      const sites = directory.parseSites(customer.metadata);
-      const startsAt = items.map((t) => t.startsAt).find(Boolean);
-      await stripe.customers.update(customerId, {
-        metadata: {
-          [directory.SITE_KEY]: directory.formatSites([...sites, ...items.map((t) => t.site)]),
-          ...(startsAt && !customer.metadata?.[directory.STARTS_KEY] ? { [directory.STARTS_KEY]: startsAt } : {}),
-        },
-      });
-      for (const t of items) results.push({ site: t.site, customerId, ok: true });
+      await editSubscriptionSites(stripe, t.subscriptionId, { add: t.sites });
+      results.push({ sites: t.sites, subscriptionId: t.subscriptionId, ok: true });
     } catch (error) {
-      for (const t of items) results.push({ site: t.site, customerId, ok: false, error: error.message });
+      results.push({ sites: t.sites, subscriptionId: t.subscriptionId, ok: false, error: error.message });
     }
   }
   await refresh(stripe);
-  logger.info("admin_backfill", { tagged: results.filter((r) => r.ok).map((r) => r.site) });
-  return { ok: true, results };
+  logger.info("admin_backfill", { linked: results.filter((r) => r.ok).map((r) => r.subscriptionId) });
+  return { ok: true, results, skipped: plan.skipped };
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Routes
+
+/** Refuse writes on a read-only preview before anything else runs. */
+function writable(_req, res, next) {
+  try {
+    assertWritable();
+    next();
+  } catch (error) {
+    res.status(error.statusCode).json({ ok: false, readOnly: true, error: error.message });
+  }
+}
 
 function attachAdminRoutes(app, deps = {}) {
   const router = express.Router();
@@ -379,14 +389,16 @@ function attachAdminRoutes(app, deps = {}) {
       return overview(req.adminEmail);
     }),
   );
-  router.post("/api/assign-email", requireSameOrigin, run((req) => assignEmail(req.body, ctx())));
-  router.post("/api/send-invoice", requireSameOrigin, run((req) => sendInvoice(req.body, ctx())));
-  router.post("/api/backfill", requireSameOrigin, run((req) => backfill(req.body, ctx())));
+  router.post("/api/link", requireSameOrigin, writable, run((req) => linkSubscription(req.body, ctx())));
+  router.post("/api/unlink", requireSameOrigin, writable, run((req) => unlinkSubscription(req.body, ctx())));
+  router.post("/api/backfill", requireSameOrigin, writable, run((req) => backfill(req.body, ctx())));
   router.post(
     "/api/portal-session",
     requireSameOrigin,
+    writable,
     run(async (req) => createPortalSession(String((req.body || {}).site || ""), `${publicUrl()}/admin`, { stripe: ctx().stripe })),
   );
+  // Reconcile only reads Stripe (and updates this service's own state), so it works on a read-only preview.
   router.post(
     "/api/reconcile",
     requireSameOrigin,
@@ -403,11 +415,12 @@ function attachAdminRoutes(app, deps = {}) {
 
 module.exports = {
   siteRows,
+  subscriptionChoices,
   overview,
-  planAssign,
-  assignEmail,
-  planInvoice,
-  sendInvoice,
+  planLink,
+  linkSubscription,
+  planUnlink,
+  unlinkSubscription,
   planBackfill,
   backfill,
   attachAdminRoutes,

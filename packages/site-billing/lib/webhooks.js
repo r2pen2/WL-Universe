@@ -56,12 +56,9 @@ function syncSubscriptionIds(site, subscription) {
   writeState(state);
 }
 
-// Customer and subscription changes can move a site between customers (wl_site metadata) or give it a
-// new subscription id, so re-read the directory (lib/stripe-directory.js) before mapping the event.
+// Subscription changes can move a site between subscriptions (site_ids metadata) or give it a new
+// subscription id, so re-read the directory (lib/stripe-directory.js) before mapping the event.
 const DIRECTORY_EVENTS = new Set([
-  "customer.created",
-  "customer.updated",
-  "customer.deleted",
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",

@@ -1,9 +1,11 @@
-const { getSite, sharedPriceId, refreshFromStripe } = require("./catalog");
-const { SITE_KEY } = require("./stripe-directory");
+const { getSite, listSites, sharedPriceId, refreshFromStripe } = require("./catalog");
+const { SITE_IDS_KEY, PRIMARY_KEY } = require("./stripe-directory");
+const { assertWritable } = require("./read-only");
 const logger = require("./logger");
 const { getStripe } = require("./stripe-client");
 
 async function createPortalSession(siteId, returnUrl, { stripe } = {}) {
+  assertWritable();
   const site = getSite(siteId);
   if (!site) {
     const err = new Error(`Unknown site '${siteId}'`);
@@ -12,7 +14,7 @@ async function createPortalSession(siteId, returnUrl, { stripe } = {}) {
   }
   if (!site.stripeCustomerId) {
     const err = new Error(
-      `Site '${siteId}' has no billing customer yet: assign an email on billing.joed.dev/admin`,
+      `Site '${siteId}' has no billing customer yet: send its join link or link its subscription on billing.joed.dev/admin`,
     );
     err.statusCode = 400;
     throw err;
@@ -43,6 +45,7 @@ async function createSubscription({
   priceId,
   customerName,
 }) {
+  assertWritable();
   const site = getSite(siteId);
   if (!site) {
     const err = new Error(`Unknown site '${siteId}'`);
@@ -70,7 +73,7 @@ async function createSubscription({
     const customer = await stripe.customers.create({
       email: customerEmail,
       name: customerName || site.label || site.id,
-      metadata: { wlSiteId: site.id, [SITE_KEY]: site.id },
+      metadata: { wlSiteId: site.id },
     });
     customerId = customer.id;
   }
@@ -78,7 +81,11 @@ async function createSubscription({
   const subscription = await stripe.subscriptions.create({
     customer: customerId,
     items: [{ price }],
-    metadata: { wlSiteId: site.id },
+    // The record of which sites this subscription pays for (lib/stripe-directory.js).
+    metadata: {
+      [PRIMARY_KEY]: site.id,
+      [SITE_IDS_KEY]: [site.id, ...listSites().filter((s) => s.billedWith === site.id).map((s) => s.id)].join(","),
+    },
     payment_behavior: "default_incomplete",
     expand: ["latest_invoice.payment_intent"],
   });
