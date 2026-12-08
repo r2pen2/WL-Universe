@@ -16,7 +16,7 @@ const SITE_REGISTRY = {
     siteKey: "R01",
     mailSite: "room01890",
     displayName: "Room 01890",
-    origins: ["https://room01890.joed.dev", "https://room01890.com", "https://www.room01890.com"],
+    origins: ["https://room01890.com", "https://www.room01890.com"],
   },
 };
 
