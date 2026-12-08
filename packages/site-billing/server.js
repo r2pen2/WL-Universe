@@ -17,6 +17,7 @@ const { enforceAll } = require("./lib/enforcer");
 const taxReport = require("./lib/taxReport");
 const notices = require("./lib/notices");
 const { attachCardRoutes } = require("./lib/card-link");
+const { attachNoticeRoutes } = require("./lib/notices-admin");
 const logger = require("./lib/logger");
 const { isReadOnly, MESSAGE: READ_ONLY_MESSAGE } = require("./lib/read-only");
 
@@ -79,6 +80,9 @@ const adminLimiter = rateLimit({
   message: { ok: false, error: "Too many requests" },
 });
 app.use("/admin", adminLimiter);
+// billing.joed.dev/admin/notices: Joe approves late-payment emails (lib/notices-admin.js). Before the
+// admin router, whose catch-all would answer 404.
+attachNoticeRoutes(app);
 attachAdminRoutes(app);
 
 app.get("/health", (_req, res) => {
@@ -172,8 +176,8 @@ app.post("/v1/tax-report", opsLimiter, requireApiKey, async (req, res) => {
 });
 
 /**
- * Late-payment notices (lib/notices.js): what the scheduled check would send now, or at body.at (an ISO
- * time, to look ahead). Never sends or records anything.
+ * Late-payment notices (lib/notices.js): what the scheduled check would queue or send now, or at body.at
+ * (an ISO time, to look ahead), and the pending client emails as they'd read now. Never sends or records.
  */
 app.post("/v1/notices", opsLimiter, requireApiKey, async (req, res) => {
   try {
@@ -184,6 +188,16 @@ app.post("/v1/notices", opsLimiter, requireApiKey, async (req, res) => {
     return res.status(200).json({ ...result, at: now.toISOString() });
   } catch (error) {
     return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+/** Approve & send, or skip, a pending client notice. Body: { kind, site, action: "approve" | "skip" }. */
+app.post("/v1/notices/approve", opsLimiter, requireApiKey, async (req, res) => {
+  try {
+    const { kind, site, action } = req.body || {};
+    return res.status(200).json(await notices.decide({ kind, site, action, by: "api" }));
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
   }
 });
 
@@ -235,7 +249,8 @@ function startBackgroundJobs() {
 
   if (process.env.STRIPE_SECRET_KEY) {
     // Reconcile at startup and every RECONCILE_MS: re-read which subscription pays for which site
-    // (site_ids) and subscription statuses, enforce, then send any late-payment notices that are due (lib/notices.js). Notices only
+    // (site_ids) and subscription statuses, enforce, then queue late-payment notices for Joe to approve
+    // (lib/notices.js). Notices only
     // follow a reconcile, so they act on statuses just read from Stripe; a site whose status couldn't be
     // read this round is left for the next one.
     const reconcileTick = () =>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Billing emails to approve</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --ok: #1a7f37; --warn: #b35900; --bad: #c62828; }
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; line-height: 1.4; max-width: 60rem; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  .banner { margin: 1rem 0; padding: .6rem .8rem; border: 1px solid var(--warn); color: var(--warn); border-radius: .4rem; }
+  .card { border: 1px solid var(--line); border-radius: .5rem; padding: .8rem 1rem; margin: .75rem 0; }
+  .meta { font-size: .85rem; margin-bottom: .5rem; }
+  .meta b { font-weight: 600; }
+  pre { white-space: pre-wrap; font: inherit; font-size: .9rem; background: #8881; padding: .6rem .8rem; border-radius: .4rem; margin: .5rem 0; }
+  .actions { display: flex; gap: .5rem; }
+  button { font: inherit; font-size: .9rem; padding: .25rem .7rem; cursor: pointer; }
+  button[disabled] { cursor: default; opacity: .5; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  .sent { color: var(--ok); } .skipped { color: var(--warn); } .dropped { color: var(--muted); }
+  #message { margin-top: 1rem; white-space: pre-wrap; }
+  #message.error { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Billing emails to approve</h1>
+<p class="muted">No late-payment email reaches a client until you approve it here. Each one is worked out again when you send it, so its dates are right then. A site is never paused until its "payment failed" email has been sent, and then not for at least 7 days. <a href="/admin">Billing admin</a></p>
+<div id="banner"></div>
+<div id="message"></div>
+<h2>Waiting for you</h2>
+<div id="pending"><p class="muted">Loading…</p></div>
+<h2>Recent</h2>
+<div id="recent"></div>
+<script src="/admin/notices/notices.js"></script>
+</body>
+</html>

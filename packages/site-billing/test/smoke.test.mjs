@@ -123,6 +123,15 @@ test("fail → grace → soft block → suspend → pay restores", async () => {
     assert.equal(s.composeDesired, "running");
     assert.equal(s.softBlocked, false);
 
+    // Without the client's warning email the site is never paused (lib/notices.js).
+    applyStripeStatus("beyond-the-bell", "past_due", "enforce", new Date("2026-07-20T00:00:00.000Z"));
+    assert.equal(readState().sites["beyond-the-bell"].entitlement, ENTITLEMENTS.GRACE);
+    // Joe approved the warning right away and the paused email on the day of the pause.
+    require("../lib/entitlement.js").updateSiteState("beyond-the-bell", (e) => {
+      e.notices = { incident: t0.toISOString(), warnedAt: t0.toISOString(), pausedNoticeAt: "2026-07-08T00:00:00.000Z", items: {} };
+      return e;
+    });
+
     const tGrace = new Date("2026-07-09T00:00:00.000Z"); // 8 days later (>7)
     applyStripeStatus("beyond-the-bell", "past_due", "enforce", tGrace);
     s = readState().sites["beyond-the-bell"];

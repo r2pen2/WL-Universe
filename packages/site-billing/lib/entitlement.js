@@ -123,6 +123,31 @@ function mergeCatalogIntoState(state) {
   return { ...state, sites };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+// A client always gets at least this long between an email and what it warns about.
+const WARNING_DAYS = 7;
+
+/**
+ * When a late-payment incident (one pastDueSince) pauses and stops the site, in ms. The client must be
+ * warned first: the site is paused no earlier than graceDays after the payment failed AND WARNING_DAYS
+ * after the "payment failed" email was sent (siteState.notices.warnedAt), and stopped no earlier than
+ * hardStopAfterDays after the failure AND WARNING_DAYS after the "paused" email (pausedNoticeAt).
+ * pauseAt / stopAt are null while that email hasn't been sent (Joe approves every client email), so
+ * an unwarned site is never paused.
+ */
+function pauseSchedule(siteState, pastDueSinceIso, pol = policy()) {
+  const start = Date.parse(pastDueSinceIso);
+  const n = siteState?.notices?.incident === pastDueSinceIso ? siteState.notices : null;
+  const normalPauseAt = start + pol.graceDays * DAY_MS;
+  const normalStopAt = start + pol.hardStopAfterDays * DAY_MS;
+  const pauseAt = n?.warnedAt ? Math.max(normalPauseAt, Date.parse(n.warnedAt) + WARNING_DAYS * DAY_MS) : null;
+  const stopAt =
+    pauseAt != null && n?.pausedNoticeAt
+      ? Math.max(normalStopAt, pauseAt, Date.parse(n.pausedNoticeAt) + WARNING_DAYS * DAY_MS)
+      : null;
+  return { normalPauseAt, normalStopAt, pauseAt, stopAt };
+}
+
 /**
  * Compute entitlement from Stripe subscription status + grace timers.
  * @param {object} siteState
@@ -182,13 +207,15 @@ function computeEntitlement(siteState, stripeStatus, now = new Date()) {
     }
   }
 
-  const { graceDays, hardStopAfterDays } = policy();
   const pastDueSince = siteState.pastDueSince
     ? new Date(siteState.pastDueSince)
     : now;
-  const daysPast = (now.getTime() - pastDueSince.getTime()) / (1000 * 60 * 60 * 24);
+  const { pauseAt, stopAt } = pauseSchedule(siteState, pastDueSince.toISOString());
+  const t = now.getTime();
 
-  if (daysPast < graceDays) {
+  // Never paused before the client's warning email went out (lib/notices.js), never stopped before
+  // the paused email did.
+  if (pauseAt == null || t < pauseAt) {
     return {
       entitlement: ENTITLEMENTS.GRACE,
       pastDueSince: pastDueSince.toISOString(),
@@ -198,7 +225,7 @@ function computeEntitlement(siteState, stripeStatus, now = new Date()) {
     };
   }
 
-  if (daysPast < hardStopAfterDays) {
+  if (stopAt == null || t < stopAt) {
     return {
       entitlement: ENTITLEMENTS.SOFT_BLOCKED,
       pastDueSince: pastDueSince.toISOString(),
@@ -287,6 +314,8 @@ module.exports = {
   PAID_STATUSES,
   UNPAID_STATUSES,
   NEVER_STARTED_STATUSES,
+  WARNING_DAYS,
+  pauseSchedule,
   stateDir,
   statePath,
   defaultSiteState,
