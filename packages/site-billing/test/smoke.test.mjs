@@ -72,15 +72,16 @@ test("catalog loads billable + exempt sites", async () => {
     assert.equal(catalog.product.name, "Standard web hosting");
     const btb = catalog.sites.find((s) => s.id === "beyond-the-bell");
     assert.ok(btb);
-    // Not live yet — Joe wants to review the platform and prep client comms
-    // before switching billingRequired on for anyone.
-    assert.equal(btb.billingRequired, false);
+    // Enforcement is on for every client site (late-payment emails: lib/notices.js).
+    assert.equal(btb.billingRequired, true);
     assert.equal(btb.stripePriceId, undefined);
-    assert.equal(
-      catalog.sites.find((s) => s.id === "nicole-levin").billingRequired,
-      false,
-    );
-    assert.ok(catalog.sites.find((s) => s.id === "joe-dobbelaar").exempt);
+    for (const site of catalog.sites) {
+      if (["joe-dobbelaar", "wl-admin-portal", "talk-about-dreams"].includes(site.id)) {
+        assert.equal(site.exempt, true, `${site.id} is exempt`);
+      } else {
+        assert.equal(site.billingRequired, true, `${site.id} is enforced`);
+      }
+    }
   });
 });
 
@@ -121,6 +122,15 @@ test("fail → grace → soft block → suspend → pay restores", async () => {
     assert.equal(s.entitlement, ENTITLEMENTS.GRACE);
     assert.equal(s.composeDesired, "running");
     assert.equal(s.softBlocked, false);
+
+    // Without the client's warning email the site is never paused (lib/notices.js).
+    applyStripeStatus("beyond-the-bell", "past_due", "enforce", new Date("2026-07-20T00:00:00.000Z"));
+    assert.equal(readState().sites["beyond-the-bell"].entitlement, ENTITLEMENTS.GRACE);
+    // Joe approved the warning right away and the paused email on the day of the pause.
+    require("../lib/entitlement.js").updateSiteState("beyond-the-bell", (e) => {
+      e.notices = { incident: t0.toISOString(), warnedAt: t0.toISOString(), pausedNoticeAt: "2026-07-08T00:00:00.000Z", items: {} };
+      return e;
+    });
 
     const tGrace = new Date("2026-07-09T00:00:00.000Z"); // 8 days later (>7)
     applyStripeStatus("beyond-the-bell", "past_due", "enforce", tGrace);

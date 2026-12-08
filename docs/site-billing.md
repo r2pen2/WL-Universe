@@ -216,8 +216,11 @@ There's no webhook on previews; the page re-reads Stripe after each action and o
 app (hosts ready for Traefik blocks). Enforcement only runs when
 `billingRequired: true` **and** Stripe ids are filled.
 
-Right now no site has `billingRequired: true`: nobody is paused until clients
-get late-payment warning emails.
+Every client site has `billingRequired: true`, except the exempt ones
+(`joe-dobbelaar`, `wl-admin-portal`, `talk-about-dreams`) and riders
+(`a-new-day-coaching-crm` follows `a-new-day-coaching`). A site whose client
+hasn't signed up yet (no subscription) stays up and gets no emails: see
+[No subscription](#no-subscription-never-paused).
 
 ## Shared product
 
@@ -263,21 +266,111 @@ They attach to the same Price.
 | POST | `/v1/subscribe` | Create customer + subscription (metadata `wlSiteId` + `site_ids`) |
 | POST | `/v1/reconcile` | Re-read subscriptions and their `site_ids`, pull live subscription statuses |
 | POST | `/v1/enforce` | Recompute grace/blocks + rewrite Traefik file |
+| POST | `/v1/notices` | Preview the late-payment emails that are due now (or at body `at`, an ISO time). Sends and records nothing |
+| POST | `/v1/notices/approve` | Approve & send, or skip, a pending client email: `{ kind, site, action }` |
 | POST | `/v1/webhooks/stripe` | Stripe webhooks (signature verified) |
 
 ## Enforcement policy
 
 From catalog defaults (`graceDays: 7`, `hardStopAfterDays: 14`):
 
-1. Payment fails → `grace` (site stays up).
-2. After grace → `soft_blocked` (Traefik serves `/paused` for that Host).
-3. After hard-stop window → `suspended` (`composeDesired: stopped`).
+1. Payment fails (`invoice.payment_failed` on the subscription's invoice, or the
+   subscription turns `past_due` / `unpaid` / `paused`) → `grace` (site stays up).
+2. After grace → `soft_blocked` (Traefik serves `/paused` for that Host), but
+   never before the client's warning email was sent + 7 days (see below).
+3. After hard-stop window → `suspended` (`composeDesired: stopped`), but never
+   before the paused email was sent + 7 days.
 4. Host cron runs `enforce-compose.mjs` every 5 minutes to
    `docker compose stop|start`.
 5. `invoice.paid` / subscription `active` → clear blocks and start compose.
 
-Unconfigured billable sites (no Stripe subscription id yet) stay **active** so
-deploy does not brick production before retainers are wired.
+### No subscription: never paused
+
+A billable site is only paused for a late payment on a subscription it has.
+These all leave it **active** with no emails:
+
+- no subscription yet (the client hasn't used their join link, or has a Stripe
+  customer but nothing else; reconcile skips it),
+- a one-off invoice with no subscription failing (the webhook ignores it),
+- a subscription whose first payment never went through (`incomplete`,
+  `incomplete_expired`),
+- a `canceled` subscription with no late payment in progress (the client
+  cancelled, or one left over from before enforcement). Check the admin page
+  for these; nothing chases them automatically. If Stripe cancels a subscription
+  *during* a late-payment incident, the timers keep running.
+
+## Late-payment emails (Joe approves each one)
+
+[`lib/notices.js`](../packages/site-billing/lib/notices.js),
+approval page [`lib/notices-admin.js`](../packages/site-billing/lib/notices-admin.js).
+**No email reaches a client until Joe approves it.** After every reconcile (at
+startup and hourly) site-billing works out which client emails are due and
+**queues** them as `pending`, then emails Joe once per pending email:
+"[Billing] Approve: <kind> email to <client> for <site>", with a link to
+**`billing.joed.dev/admin/notices`**. That page (same SSO as `/admin`) shows each
+pending email with its exact subject and body, rendered at view time, with
+**Approve & send** and **Skip** (both confirm first), plus the recently sent,
+skipped and dropped ones. The email is rendered again when it's sent, so its
+dates are right then. `POST /v1/notices/approve` (Bearer; `{ kind, site,
+action: "approve" | "skip" }`) does the same from the API.
+
+Client mail comes from the `support` sender (falls back to `billing` while that
+profile isn't set up), replies go to `joe@joed.dev`, and `joedobbelaar@gmail.com`
+is cc'd. Every email has a permanent **update your card** link,
+`billing.joed.dev/card/<site>/<token>`
+([`lib/card-link.js`](../packages/site-billing/lib/card-link.js)): the token is
+an HMAC of the site id (like join links), and each click opens a fresh Stripe
+Customer Portal session (or a new sign-up, if the subscription has ended).
+
+**Never paused unwarned.** The enforcer
+([`pauseSchedule`](../packages/site-billing/lib/entitlement.js)) pauses a site
+no earlier than **max(payment failed + 7 days, warning sent + 7 days)**, where
+the warning is the "payment failed" email (or the reminder, if Joe skipped
+that one). Until a warning has been sent, the site is not paused at all. It's
+stopped no earlier than **max(payment failed + 14 days, pause, paused email sent
++ 7 days)**, and not at all until the paused email has been sent. The pause
+date in an email is worked out the same way at the moment it's sent, so it's
+never in the past and always what the enforcer does.
+
+Timeline when Joe approves each email as it comes up (day 0 = payment failed):
+
+| When | Client (after Joe approves) | Joe, directly |
+|------|-----------------------------|---------------|
+| Day 0 (next hourly check) | "Your hosting payment for X didn't go through": the pause date and the card link | "[Billing] Approve: payment failed email…" |
+| 2 days before the pause (day 5) | "Reminder: X will be paused on <date>" | "[Billing] X will be paused on <date>", "[Billing] Approve: pause reminder…" |
+| Pause (day 7, or warning + 7) | "X is paused": visitors see a paused page; it comes back by itself once paid | "[Billing] X paused", "[Billing] Approve: paused email…" |
+| Stop (day 14, or paused email + 7) | (nothing new; the container is stopped) | |
+| Payment clears | "Thanks, X is all set" (only if one of the above went out) | "[Billing] Approve: you're back email…" |
+
+If Joe approves the first email on day 3, the pause moves to day 10, the
+reminder to day 8. All client emails are plain and short, signed "Joe".
+
+Rules:
+
+- **Once each per incident.** Each email's state is kept in `state.json`
+  (`sites[id].notices.items`: `pending`, `sending`, `sent`, `skipped`,
+  `dropped`), with `warnedAt` / `pausedNoticeAt` for the enforcer. `sending` is
+  written before the email goes out, so a restart never sends it twice (and a
+  send cut off that way doesn't count as a warning, so it doesn't pause). A
+  failed send goes back to pending. A new failure after a recovery is a new
+  incident and starts over (the old one is kept as history).
+- **Skip.** A skipped email isn't sent. If Joe skips the first email, the
+  reminder comes up at its usual time (day 5) as the next chance to warn; if he
+  skips that too, the site isn't paused for that incident.
+- **Moot emails are dropped automatically**, not left for approval: anything
+  pending when the payment clears, and a pending reminder once the site is
+  paused. Approving one that just became moot drops it and says so.
+- **Who.** Only sites with `billingRequired`, not `exempt`, not `billedWith`
+  another site. Riders are named in their parent's email and share its
+  warning (they're paused with it). Sites on one Stripe customer get one email
+  between them. The client's address is the Stripe customer's email.
+- **Off switches.** `SITE_BILLING_READ_ONLY=true` (PR previews; the page shows
+  it and refuses Approve/Skip) and `BILLING_NOTICES_ENABLED=false` queue, send
+  and record nothing. Since nobody is warned then, nobody is paused either. A
+  site whose Stripe status couldn't be read in a reconcile waits for the next.
+- **Preview.** `POST /v1/notices` (Bearer, optional `{ "at": ISO }`) lists what
+  the check would queue, drop and send to Joe, and the pending emails as they'd
+  read now.
 
 ## Secrets (glados)
 
