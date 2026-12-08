@@ -5,6 +5,7 @@ const { joinToken, startJoin } = require("./join");
 const { readState } = require("./entitlement");
 const { getStripe } = require("./stripe-client");
 const logger = require("./logger");
+const { assertWritable } = require("./read-only");
 
 // "Update your card" links for late-payment emails: https://billing.joed.dev/card/<site>/<token>.
 //
@@ -44,6 +45,7 @@ async function startCardUpdate(siteId, token, { stripe } = {}) {
     err.statusCode = 404;
     throw err;
   }
+  assertWritable(); // a portal session is a Stripe write; the read-only preview can't make one
   if (!site.stripeCustomerId) {
     const err = new Error("Billing for this site isn't set up yet.");
     err.statusCode = 409;
