@@ -6,7 +6,7 @@ import { WLSpinnerPage } from '../libraries/Web-Legos/components/Layout';
 
 import { blockHeaderFill, headerPurple } from "../assets/style/colors";
 import { AddModelButton, ModelEditButton, ModelEditModal } from '../libraries/Web-Legos/components/Modals';
-import { WLAliceCarousel, createCarouselBreakpoints } from '../libraries/Web-Legos/components/Content';
+import { WLCardCarousel } from '../libraries/Web-Legos/components/Content';
 import { useEffect } from 'react';
 import { GalleryVideo, HomeItem, NewHampshireItem } from '../api/siteModels.ts';
 import { SiteModel } from '../libraries/Web-Legos/api/models.ts';
@@ -56,9 +56,9 @@ export default function Gallery() {
   
   function GalleryItem({item, model}) {
     return (
-      <div className="p-2 gap-2 d-flex flex-column align-items-center justify-content-center" style={{height: '100%', userSelect: "none"}}>
+      <div className="d-flex flex-column align-items-center" style={{userSelect: "none"}}>
         <ModelEditButton model={model} data={item} userCanEdit={userCanEditGalleryPictures} setCurrentModel={setCurrentModel} setEditModalOpen={setEditModalOpen}/>
-        <img className="no-select img-shadow" src={cmsAssetUrl(item.imageSource)} alt="slideshow-item" style={{borderRadius: "1rem", width: '100%', maxHeight: 500, height: '100%', objectFit: "cover"}}/>
+        <img className="no-select" src={cmsAssetUrl(item.imageSource)} alt="slideshow-item" draggable={false} style={{display: "block", width: '100%', aspectRatio: "4 / 5", objectFit: "cover"}}/>
       </div>
     )
   }
@@ -81,12 +81,9 @@ export default function Gallery() {
     </section>
     <section className='d-flex flex-column align-items-center justify-content-center'>
       <WLHeader firestoreId="home-pictures-header" editable={userCanEditText}/>
-      <div className="d-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-        <WLAliceCarousel
-          pagination
-          paginationTop
-          scaleActive
-          breakpoints={createCarouselBreakpoints(1, 2, 2, 3, 4)}
+      <div className="d-flex w-100">
+        <WLCardCarousel
+          ariaLabel="Home gardens"
           items={homeItems.map((gi, i) => <GalleryItem model={HomeItem} item={gi} key={i} />)}
         />
       </div>
@@ -95,12 +92,9 @@ export default function Gallery() {
     <WaveTop color="#f5f5f5" />
     <section className='d-flex flex-column align-items-center justify-content-center' style={{backgroundColor: "#f5f5f5"}}>    
       <WLHeader color={headerPurple} firestoreId="nh-pictures-header" editable={userCanEditText}/>
-      <div className="d-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-        <WLAliceCarousel
-          pagination
-          scaleActive
-          paginationTop
-          breakpoints={createCarouselBreakpoints(1, 2, 2, 3, 4)}
+      <div className="d-flex w-100">
+        <WLCardCarousel
+          ariaLabel="New Hampshire gardens"
           items={newHampshireItems.map((gi, i) => <GalleryItem model={NewHampshireItem} item={gi} key={i} />)}
         />
       </div>

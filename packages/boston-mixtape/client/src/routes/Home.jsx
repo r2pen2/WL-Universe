@@ -7,7 +7,7 @@ import { WLHeaderV2, WLTextV2} from "../libraries/Web-Legos/components/Text"
 import { Accordion, Button, Paper, Text } from '@mantine/core'
 import { Contact } from '../components/homepage/Contact'
 import { FeaturedVideo, Performer } from '../api/siteModels.ts'
-import { Carousel } from '@mantine/carousel'
+import { WLCardCarousel } from '../libraries/Web-Legos/components/CardCarousel'
 import { SiteModel } from '../libraries/Web-Legos/api/models.ts';
 import { WLYoutubeEmbed } from '../libraries/Web-Legos/components/Media';
 import { getYoutubeEmbedCode } from '../libraries/Web-Legos/api/media.ts';
@@ -53,31 +53,29 @@ export default function Home() {
 
     const PerformerSlide = ({performer}) => {
       return (
-        <Carousel.Slide className="px-2" style={{maxWidth: "90vw"}}>
-          <Paper style={{background: "#fcb393"}} className="p-0 px-md-2 m-0 pt-2 d-flex flex-md-row flex-column align-items-center align-items-md-start text-center text-md-start justify-content-center h-100">
-            <div className="px-2 d-flex flex-column align-items-center justify-content-center" style={{minWidth: 200}}>
-              <img src={cmsAssetUrl(performer.imageSource)} alt={performer.name} style={{height: 200, width: 200, objectFit: "cover", aspectRatio: "1/1", borderRadius: "1rem"}}></img>
-              <Text className="gibbons-regular performer-text py-2" size="1.5rem" c="var(--splash-text-color)">{performer.name}</Text>
-            </div>
-            <div className="px-2 w-100 d-flex flex-column align-items-start text-left justify-content-center">
-              <div className="performer-line"></div>
-              <Text className="performer-text pb-2" c="var(--splash-text-color)">{performer.bio}</Text>
-              <ModelEditButton
-                userCanEdit={userCanEditText} 
-                data={performer} 
-                model={Performer} 
-                setEditModalOpen={setEditModalOpen} 
-                setCurrentModel={setCurrentModel}
-                buttonComponent={
-                  <Button color="var(--splash-text-color)" style={{marginBottom: "1rem", alignSelf: "end"}}>
-                    <Text c="#FCB393" className="gibbons-regular">
-                      Edit
-                    </Text>
-                  </Button> }
-              />
-            </div>
-          </Paper>
-        </Carousel.Slide>
+        <Paper radius={0} style={{background: "#fcb393"}} className="p-3 m-0 d-flex flex-md-row flex-column align-items-center align-items-md-start text-center text-md-start justify-content-center h-100">
+          <div className="px-2 d-flex flex-column align-items-center justify-content-center" style={{minWidth: 200}}>
+            <img src={cmsAssetUrl(performer.imageSource)} alt={performer.name} style={{height: 200, width: 200, objectFit: "cover", aspectRatio: "1/1", borderRadius: "1rem"}}></img>
+            <Text className="gibbons-regular performer-text py-2" size="1.5rem" c="var(--splash-text-color)">{performer.name}</Text>
+          </div>
+          <div className="px-2 w-100 d-flex flex-column align-items-start text-left justify-content-center">
+            <div className="performer-line"></div>
+            <Text className="performer-text pb-2" c="var(--splash-text-color)">{performer.bio}</Text>
+            <ModelEditButton
+              userCanEdit={userCanEditText} 
+              data={performer} 
+              model={Performer} 
+              setEditModalOpen={setEditModalOpen} 
+              setCurrentModel={setCurrentModel}
+              buttonComponent={
+                <Button color="var(--splash-text-color)" style={{marginBottom: "1rem", alignSelf: "end"}}>
+                  <Text c="#FCB393" className="gibbons-regular">
+                    Edit
+                  </Text>
+                </Button> }
+            />
+          </div>
+        </Paper>
       )
     }
 
@@ -85,16 +83,13 @@ export default function Home() {
       <section id="ensemble" className="purple-content px-2 px-sm-3 py-5 d-flex flex-column align-items-center justify-content-center">
         <WLHeaderV2 firestoreId="ensemble-header" editable={userCanEditText} h2 className="gibbons-regular" />
         <WLTextV2 className="wider lighter mb-2" firestoreId="ensemble-body-1" editable={userCanEditText} />
-        <Carousel 
-          className="performer-container px-md-5 px-1"
-          slideSize={{ base: '90%', md: '50%' }}
-          // align="start"
-          loop
-          previousControlProps={{ 'aria-label': 'Previous slide' }}
-          nextControlProps={{ 'aria-label': 'Next slide' }}
-        >
-          {performers.map((performer, index) => <PerformerSlide key={index} performer={performer} />)}
-        </Carousel>
+        <WLCardCarousel
+          ariaLabel="The ensemble"
+          className="performer-container"
+          cardWidth="min(88vw, 640px)"
+          cardBackground="#fcb393"
+          items={performers.map((performer, index) => <PerformerSlide key={index} performer={performer} />)}
+        />
         <AddModelButton
           userCanEdit={userCanEditText} 
           model={Performer} 

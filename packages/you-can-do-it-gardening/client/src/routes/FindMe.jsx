@@ -13,7 +13,7 @@ import { SiteModel } from '../libraries/Web-Legos/api/models.ts';
 import { AddModelButton, ModelEditButton, ModelEditModal } from "../libraries/Web-Legos/components/Modals"
 import { Button, Card, Divider, Text } from '@nextui-org/react';
 // import { WLYoutubeEmbed } from '../libraries/Web-Legos/components/Media';
-import { WLAliceCarousel, createCarouselBreakpoints } from '../libraries/Web-Legos/components/Content';
+import { WLCardCarousel } from '../libraries/Web-Legos/components/Content';
 import { WaveBottom, WaveTop } from '../libraries/Web-Legos/components/Waves';
 import { useContext } from 'react';
 import { CurrentSignInContext } from '../App';
@@ -93,12 +93,15 @@ export default function FindMe() {
 
   function MediaAppearanceCard({mediaAppearance}) {
     return (
-      <div className="p-2 d-flex flex-column align-items-center justify-content-center">
+      <div className="d-flex flex-column align-items-center">
         <ModelEditButton userCanEdit={userCanEditMediaAppearances} data={mediaAppearance} model={MediaAppearance} setEditModalOpen={setEditModalOpen} setCurrentModel={setCurrentModel}/>
         <Card
           style={{
-            height: 400,
+            minHeight: 400,
+            height: "100%",
             width: "100%",
+            borderRadius: 0,
+            boxShadow: "none",
           }}
           isPressable
           isHoverable
@@ -152,13 +155,10 @@ export default function FindMe() {
       </div>
     </section>
     <WaveTop color="#f5f5f5"/>
-    <section className="d-flex flex-column align-items-center justify-content-center py-2 px-2 px-lg-5" style={{backgroundColor:"#f5f5f5"}}>
+    <section className="d-flex flex-column align-items-center justify-content-center py-2" style={{backgroundColor:"#f5f5f5"}}>
       <WLHeader firestoreId="media-appearances-header" editable={userCanEditText} color={headerPurple} />
-      <WLAliceCarousel
-        pagination
-        paginationTop
-        scaleActive
-        breakpoints={createCarouselBreakpoints(2, null, 3, 4, 5)}
+      <WLCardCarousel
+        ariaLabel="Media appearances"
         items={mediaAppearances.map((ma, i) => <MediaAppearanceCard key={i} mediaAppearance={ma} />)}
       />
       <AddModelButton model={MediaAppearance} userCanEdit={userCanEditMediaAppearances} setCurrentModel={setCurrentModel} setEditModalOpen={setEditModalOpen} />

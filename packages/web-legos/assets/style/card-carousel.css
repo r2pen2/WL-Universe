@@ -1,0 +1,161 @@
+/* WLCardCarousel: see components/CardCarousel.jsx */
+
+.wl-card-carousel {
+  --wl-card-width: 72vw;
+  --wl-card-radius: 14px;
+  --wl-card-bg: #ffffff;
+  --wl-card-arrow-color: #ffffff;
+  position: relative;
+  width: 100%;
+}
+
+@media (min-width: 576px) {
+  .wl-card-carousel {
+    --wl-card-width: clamp(240px, 30vw, 360px);
+  }
+}
+
+.wl-card-carousel__track {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-block: 30px;
+  cursor: grab;
+  outline: none;
+}
+
+.wl-card-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+
+/* Room before the first card and after the last, so both can sit in the center. */
+.wl-card-carousel__track::before,
+.wl-card-carousel__track::after {
+  content: "";
+  flex: 0 0 calc(50% - var(--wl-card-width) / 2);
+}
+
+.wl-card-carousel__track:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.wl-card-carousel__track.is-dragging {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+
+.wl-card-carousel__slide {
+  position: relative;
+  display: flex;
+  flex: 0 0 var(--wl-card-width);
+  width: var(--wl-card-width);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  opacity: 0.8;
+  transition: opacity 0.2s;
+  will-change: transform;
+}
+
+.wl-card-carousel__slide.is-active {
+  opacity: 1;
+}
+
+.wl-card-carousel__card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--wl-card-radius);
+  background: var(--wl-card-bg);
+  box-shadow: 1px 1px 6px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.2s;
+}
+
+.wl-card-carousel__slide.is-active .wl-card-carousel__card {
+  box-shadow: 1px 1px 6px rgba(0, 0, 0, 0.5), 1px 1px 10px rgba(0, 0, 0, 0.3);
+}
+
+/* A slide's content fills its card. */
+.wl-card-carousel__card > * {
+  flex: 1 1 auto;
+}
+
+.wl-card-carousel--aspect .wl-card-carousel__slide {
+  align-items: flex-start;
+}
+
+.wl-card-carousel--aspect .wl-card-carousel__card {
+  flex: 0 0 100%;
+  aspect-ratio: var(--wl-card-aspect);
+}
+
+.wl-card-carousel__shield {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: pointer;
+}
+
+.wl-card-carousel__track.is-dragging .wl-card-carousel__shield {
+  cursor: grabbing;
+}
+
+/* Round arrows that sit over the neighbouring cards. */
+.wl-card-carousel__arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--wl-card-arrow-color);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color 0.2s, opacity 0.2s;
+}
+
+.wl-card-carousel__arrow:hover {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.wl-card-carousel__arrow:disabled {
+  opacity: 0.35;
+  cursor: auto;
+}
+
+.wl-card-carousel__arrow svg {
+  width: 50%;
+  height: 50%;
+}
+
+.wl-card-carousel__arrow--prev {
+  left: max(8px, calc(50% - var(--wl-card-width) - 22px));
+}
+
+.wl-card-carousel__arrow--next {
+  right: max(8px, calc(50% - var(--wl-card-width) - 22px));
+}
+
+@media (max-width: 480px) {
+  .wl-card-carousel__track {
+    padding-block: 23px;
+  }
+
+  .wl-card-carousel__arrow {
+    display: none;
+  }
+}

@@ -19,7 +19,7 @@ import { UploadImageCard } from '../libraries/Web-Legos/components/Images';
 import { getFileNameByCurrentTime, openFileBrowser } from '../libraries/Web-Legos/api/files';
 import { WLHeader } from '../libraries/Web-Legos/components/Text';
 import { WLSpinnerPage } from '../libraries/Web-Legos/components/Layout';
-import { WLAliceCarousel, createCarouselBreakpoints } from "../libraries/Web-Legos/components/Content";
+import { WLCardCarousel } from "../libraries/Web-Legos/components/Content";
 import { sortByOrder } from '../libraries/Web-Legos/api/models.ts';
 import { CmsManager, cmsAssetUrl } from '../libraries/Web-Legos/api/cms.ts';
 
@@ -228,12 +228,9 @@ export default function HomePage() {
       <div className="rainbow-line" style={{filter: "drop-shadow(0px -10px 0.75rem #000000aa)"}}/>
       <section className="container-fluid d-flex flex-column align-items-center py-5" >  
         <WLHeader color="primary" editable={userCanEditText} firestoreId="class-offerings-header" setLoaded={setOfferingsHeaderloaded}/>
-        <div className="d-none d-lg-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-          <WLAliceCarousel 
-            controlsStrategy="responsive"
-            pagination
-            paginationTop
-            breakpoints={createCarouselBreakpoints(2,2,2,2,3,4)}
+        <div className="d-none d-lg-flex w-100">
+          <WLCardCarousel
+            ariaLabel="Class offerings"
             items={offeringData.map((o,i)=><ClassOffering offering={o} key={i} />)}
           />
         </div>
@@ -246,11 +243,9 @@ export default function HomePage() {
         <Swoosh color="white" flipY shadowBottom style={{marginTop: "-3.125rem"}} />
           <WLHeader editable={userCanEditText} firestoreId="testimonials-header" color="white"  setLoaded={setTestimonialHeaderloaded}/>
           <div className="container-fluid my-5" >
-            <div className="d-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-              <WLAliceCarousel 
-                controlsStrategy="responsive"
-                pagination
-                breakpoints={createCarouselBreakpoints(1,null,null,2,null,3)}
+            <div className="d-flex w-100">
+              <WLCardCarousel
+                ariaLabel="Testimonials"
                 items={testimonialData.map((t,i)=><Testimonial testimonial={t} key={i} />)}
               />
             </div>
@@ -754,16 +749,15 @@ export default function HomePage() {
     }
 
     return (
-      <div 
-        className={`p-3`}
-        style={{flex: 1}}
-      >
+      <div className="d-flex">
         <Card 
           isPressable 
           isHoverable 
           css={{
             minHeight: 450,
             height: "100%",
+            borderRadius: 0,
+            boxShadow: "none",
           }}
             onPress={handleTestimonialPress}
         >
@@ -872,8 +866,8 @@ function ClassOffering({offering}) {
   }
 
   return (
-    <div className={`p-3`} style={{ height: "100%", flex: 1}}>
-      <Card isHoverable isPressable className="d-flex flex-column justify-content-between" onClick={handleOfferingPress}>
+    <div className="d-flex">
+      <Card isHoverable isPressable className="d-flex flex-column justify-content-between" css={{height: "100%", borderRadius: 0, boxShadow: "none"}} onClick={handleOfferingPress}>
         <Card.Image
           src={cmsAssetUrl(offering.image)}
           objectFit='cover'

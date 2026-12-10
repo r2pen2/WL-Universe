@@ -12,8 +12,7 @@ import { GalleryBlockHeader } from '../components/Bar';
 import { SiteModel } from '../libraries/Web-Legos/api/models.ts';
 import { GalleryPicture } from '../api/siteModels.ts';
 import { AddModelButton, ModelEditButton, ModelEditModal } from '../libraries/Web-Legos/components/Modals';
-import { WLAliceCarousel, createCarouselBreakpoints } from '../libraries/Web-Legos/components/Content';
-import { Divider } from '@mui/material';
+import { WLCardCarousel } from '../libraries/Web-Legos/components/Content';
 
 export default function Gallery() {
   
@@ -40,13 +39,12 @@ export default function Gallery() {
 
   function GalleryPictureCard({galleryPicture}) {
     return (
-      <div className="text-center d-flex flex-column align-items-center justify-content-center">
-        <Text>{galleryPicture.caption}</Text>
-        <div className="py-2">
-          <Divider />
+      <div className="text-center d-flex flex-column">
+        <img src={galleryPicture.imageSource} alt={galleryPicture.caption || "Gallery picture"} draggable={false} style={{display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover"}} />
+        <div className="d-flex flex-column align-items-center justify-content-center gap-2 p-3 flex-grow-1">
+          <Text>{galleryPicture.caption}</Text>
+          <ModelEditButton userCanEdit={userCanEditText} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen} data={galleryPicture} model={GalleryPicture} />
         </div>
-        <img src={galleryPicture.imageSource} alt="gallery-item" style={{objectFit: "contain", height: "100%", width: "100%", maxWidth: 600, maxHeight: 450}} />
-        <ModelEditButton userCanEdit={userCanEditText} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen} data={galleryPicture} model={GalleryPicture} />
       </div>
     )
   }
@@ -55,14 +53,10 @@ export default function Gallery() {
     <WLSpinnerPage itemsCentered dependencies={[picturesLoaded]}>
       <ModelEditModal open={modelEditModalOpen} setOpen={setModelEditModalOpen} model={currentModel} />
       <GalleryBlockHeader />
-      <section className="d-flex flex-column align-items-center justify-content-center px-2 px-lg-5">
+      <section className="d-flex flex-column align-items-center justify-content-center w-100">
         <AddModelButton model={GalleryPicture} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen} userCanEdit={userCanEditText} />
-        <WLAliceCarousel
-          pagination
-          buttonBlock
-          paginationTop
-          scaleActive
-          breakpoints={createCarouselBreakpoints(1, 2, null, 3, 4)}
+        <WLCardCarousel
+          ariaLabel="Gallery"
           items={galleryPictures.map((g, i) => <GalleryPictureCard galleryPicture={g} key={i} />)}
         />
       </section>
