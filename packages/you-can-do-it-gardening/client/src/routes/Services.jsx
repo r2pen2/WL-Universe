@@ -20,7 +20,7 @@ import { CurrentSignInContext } from '../App';
 import { AuthenticationManager } from '../libraries/Web-Legos/api/auth.ts';
 import { cmsAssetUrl } from '../libraries/Web-Legos/api/cms.ts';
 import { AnalyticsManager } from '../libraries/Web-Legos/api/analytics.ts';
-import { WLAliceCarousel, createCarouselBreakpoints } from '../libraries/Web-Legos/components/Content.jsx';
+import { WLCardCarousel } from '../libraries/Web-Legos/components/Content.jsx';
 
 export default function Services() {
 
@@ -114,9 +114,9 @@ export default function Services() {
 
   function GalleryItem({item, model}) {
     return (
-      <div className="p-2 gap-2 d-flex flex-column align-items-center justify-content-center" style={{height: '100%', userSelect: "none"}}>
+      <div className="d-flex flex-column align-items-center" style={{userSelect: "none"}}>
         <ModelEditButton model={model} data={item} userCanEdit={userCanEditGalleryPictures} setCurrentModel={setCurrentModel} setEditModalOpen={setEditModalOpen}/>
-        <img className="no-select img-shadow" src={cmsAssetUrl(item.imageSource)} alt="slideshow-item" style={{borderRadius: "1rem", width: '100%', maxHeight: 500, height: '100%', objectFit: "cover"}}/>
+        <img className="no-select" src={cmsAssetUrl(item.imageSource)} alt="slideshow-item" draggable={false} style={{display: "block", width: '100%', aspectRatio: "4 / 5", objectFit: "cover"}}/>
       </div>
     )
   }
@@ -182,12 +182,9 @@ export default function Services() {
     </section>
     <section className='d-flex flex-column align-items-center justify-content-center'>    
       <WLHeader firestoreId="client-pictures-header" editable={userCanEditText}/>
-      <div className="d-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-        <WLAliceCarousel
-          pagination
-          scaleActive
-          paginationTop
-          breakpoints={createCarouselBreakpoints(1, 2, 2, 3, 4)}
+      <div className="d-flex w-100">
+        <WLCardCarousel
+          ariaLabel="Client gardens"
           items={clientItems.map((gi, i) => <GalleryItem model={ClientItem} item={gi} key={i} />)}
         />
       </div>

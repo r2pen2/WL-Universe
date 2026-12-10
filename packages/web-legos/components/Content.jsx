@@ -20,6 +20,8 @@ import { Carousel } from "react-responsive-carousel"
 import ArrowBackIosIcon from '@mui/icons-material/ArrowBackIos';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 
+export { WLCardCarousel } from "./CardCarousel";
+
 
 
 /**
@@ -37,7 +39,7 @@ import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
  * infinute = true;
  * buttonBlock = false;
  * buttonSpacing = 20;
- * @deprecated since 9/2/23— this is getting too gross. I'm re-writing it as {@link WLResponsiveCarousel}
+ * @deprecated Use {@link WLCardCarousel}, the standard carousel for every site.
  */
 export function WLAliceCarousel(props) {
 
@@ -292,7 +294,7 @@ export class HoverActionBox extends Component {
  */
 export function TestimonialCard({testimonial, editButton, glyphColor, accentColor, outlineWeight}) {
   return (
-    <div className="gap-2 d-flex flex-column align-items-center justify-content-center" style={{minHeight: 300, height: '100%', userSelect: "none"}}>
+    <div className="gap-2 p-3 d-flex flex-column align-items-center justify-content-center" style={{minHeight: 300, height: '100%', userSelect: "none"}}>
       {editButton}
       <QuoteBlock color={glyphColor} outlineColor={accentColor} outlineWeight={outlineWeight}>
         <QuoteBlock.Text>{testimonial.message}</QuoteBlock.Text>
@@ -315,6 +317,7 @@ export function WLResponsiveCarousel(props) {
 
 /**
  * A ReactSlick slider with custom arrows
+ * @deprecated Use {@link WLCardCarousel}, the standard carousel for every site.
  * @param {React.Element} nextArrow - custom next arrow
  * @param {React.Element} prevArrow - custom previous arrow
  * @param {boolean} autoPlay - whether to autoplay carousel

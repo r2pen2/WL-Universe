@@ -7,7 +7,7 @@ import HouseIcon from '@mui/icons-material/House';
 import ConstructionIcon from '@mui/icons-material/Construction';
 
 // Style Imports
-import { creamy, red600 } from '../assets/style/nextUiTheme'
+import { backgroundLighter, creamy, red600 } from '../assets/style/nextUiTheme'
 
 // API Imports
 import { gray900 } from '../libraries/Web-Legos/api/colors'
@@ -18,7 +18,7 @@ import { LineButton } from '../libraries/Web-Legos/components/Buttons'
 import {ColoredShadowBox, WLSpinnerPage} from "../libraries/Web-Legos/components/Layout"
 import { WLHeader, WLText } from '../libraries/Web-Legos/components/Text'
 import { RockCandyBackground1, GrowingCircles } from '../libraries/Web-Legos/components/Backgrounds'
-import { HoverActionBox, TestimonialCard, WLFlickity, WLSlick } from '../libraries/Web-Legos/components/Content'
+import { HoverActionBox, TestimonialCard, WLFlickity, WLCardCarousel } from '../libraries/Web-Legos/components/Content'
 import { SiteModel, WLTestimonial } from '../libraries/Web-Legos/api/models.ts';
 import { ModelEditButton, } from '../libraries/Web-Legos/components/Modals';
 import { useEffect, useContext } from 'react';
@@ -329,9 +329,10 @@ export default function Homepage() {
 
     /** A carousel of testimonials */
     const InsightsCarousel = () => (
-      <WLSlick
-        buttonStyle="MUI"
-        buttonColor={creamy}
+      <WLCardCarousel
+        ariaLabel="Testimonials"
+        cardBackground={backgroundLighter}
+        arrowColor={creamy}
       >
         {testimonials.map((t, i) => {
           return <TestimonialCard
@@ -343,7 +344,7 @@ export default function Homepage() {
             editButton={<ModelEditButton model={WLTestimonial} data={t} userCanEdit={userCanEditTestimonials} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen}/>}
           />})
         }
-      </WLSlick>
+      </WLCardCarousel>
     )
 
     return (

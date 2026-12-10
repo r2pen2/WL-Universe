@@ -19,7 +19,7 @@ import {BeforeAndAfter, FeaturedClip, Testimonial} from "../api/siteModels.ts";
 import { WLSpinnerPage } from "../libraries/Web-Legos/components/Layout"
 import { WLImage } from '../libraries/Web-Legos/components/Images';
 import home3 from "../assets/images/gradient/markup-cropped.svg"
-import { WLAliceCarousel, createCarouselBreakpoints } from '../libraries/Web-Legos/components/Content';
+import { WLCardCarousel } from '../libraries/Web-Legos/components/Content';
 import { SiteModel } from '../libraries/Web-Legos/api/models.ts';
 import { AddModelButton, ModelEditButton, ModelEditModal } from '../libraries/Web-Legos/components/Modals';
 import { WaveBottom, WaveTop } from '../libraries/Web-Legos/components/Waves';
@@ -78,7 +78,7 @@ export default function HomePage() {
 
   function TestimonialCard({testimonial}) {
     return (
-      <div className="p-2 gap-2 d-flex flex-column align-items-center justify-content-center" style={{minHeight: 300, height: '100%', userSelect: "none"}}>
+      <div className="p-3 gap-2 d-flex flex-column align-items-center justify-content-center" style={{minHeight: 300, userSelect: "none"}}>
         <ModelEditButton model={Testimonial} data={testimonial} userCanEdit={userCanEditTestimonials} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen}/>
         <QuoteBlock color="rgba(87,36,170,0.5)">
           <QuoteBlock.Text>
@@ -133,7 +133,7 @@ export default function HomePage() {
   function BeforeAndAfterCard({beforeAndAfter}) {
 
     return (
-      <div className="container-fluid d-flex flex-column align-items-center justify-content-center" style={{width: '100%', maxWidth: 1400}}>
+      <div className="container-fluid d-flex flex-column align-items-center justify-content-center p-3">
         <ModelEditButton model={BeforeAndAfter} data={beforeAndAfter} userCanEdit={userCanEditBeforesAndAfters} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen}/>
         <div className="row">
           <Text>
@@ -241,12 +241,9 @@ export default function HomePage() {
       <WaveTop color="#f5f5f5" />
       <section className='d-flex flex-column align-items-center justify-content-center' style={{backgroundColor: "#F5F5F5"}}>
         <WLHeader color={headerPurple} firestoreId="testimonial-quotes-header" editable={userCanEditText}/>
-        <div className="d-flex flex-column align-items-center justify-content-center px-xxl-5 px-xl-4 px-md-3 px-2" style={{width: "100%", overflow: "visible"}}>
-          <WLAliceCarousel
-            scaleActive
-            paginationTop
-            pagination
-            breakpoints={createCarouselBreakpoints(1, null, 2, null, 3)}
+        <div className="d-flex w-100">
+          <WLCardCarousel
+            ariaLabel="Testimonials"
             items={testimonials.map((t, i) => <TestimonialCard testimonial={t} key={i} />)}
           />
         </div>
@@ -255,10 +252,9 @@ export default function HomePage() {
       <WaveBottom color="#f5f5f5" />
       <section className='d-flex flex-column align-items-center justify-content-center py-5'>
         <WLHeader firestoreId="befores-and-afters-header" setLoaded={setBeforesAndAftersHeaderLoaded} editable={userCanEditText}/>
-        <WLAliceCarousel
-          pagination
-          buttonBlock
-          paginationTop
+        <WLCardCarousel
+          ariaLabel="Befores and afters"
+          cardWidth="min(92vw, 1100px)"
           items={beforesAndAfters.map((b, i) => <BeforeAndAfterCard beforeAndAfter={b} key={i} />)}
         />
         <AddModelButton userCanEdit={userCanEditBeforesAndAfters} model={BeforeAndAfter} setCurrentModel={setCurrentModel} setEditModalOpen={setModelEditModalOpen} />
