@@ -15,7 +15,7 @@
     "@testing-library/user-event": "^13.5.0",
     "bootstrap": "^5.2.3",
     "browser-image-compression": "^2.0.2",
-    "firebase": "^9.22.2",
+    "firebase": "^13.5.0",
     "flickity": "^3.0.0",
     "react": "^18.2.0",
     "react-alice-carousel": "^2.9.1",
