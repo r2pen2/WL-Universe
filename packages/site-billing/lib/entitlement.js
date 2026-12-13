@@ -48,6 +48,7 @@ function defaultSiteState(site) {
     configured,
     stripeCustomerId: site.stripeCustomerId || null,
     stripeSubscriptionId: site.stripeSubscriptionId || null,
+    takedownAt: site.takedownAt || null,
     stripeStatus: configured ? "unknown" : null,
     entitlement: ENTITLEMENTS.ACTIVE,
     pastDueSince: null,
@@ -118,6 +119,8 @@ function mergeCatalogIntoState(state) {
       stripeCustomerId: site.stripeCustomerId || prev.stripeCustomerId || null,
       stripeSubscriptionId:
         site.stripeSubscriptionId || prev.stripeSubscriptionId || null,
+      // Always the catalog's: removing it from the catalog lifts the deadline.
+      takedownAt: base.takedownAt,
     };
   }
   return { ...state, sites };
@@ -166,6 +169,22 @@ function computeEntitlement(siteState, stripeStatus, now = new Date()) {
   }
 
   const status = stripeStatus || siteState.stripeStatus || "unknown";
+
+  // A manual takedown deadline (catalog takedownAt, set by Joe): unless the site is paid up by then, it is
+  // paused and stopped at that time, whether or not it has a subscription and with no 7-day warning
+  // window (Joe warns the client himself). Paying (an active/trialing subscription) lifts it; so does
+  // removing takedownAt from the catalog. It sets no pastDueSince, so lib/notices.js sends nothing.
+  const takedownAt = siteState.takedownAt ? Date.parse(siteState.takedownAt) : NaN;
+  if (!Number.isNaN(takedownAt) && !PAID_STATUSES.has(status) && now.getTime() >= takedownAt) {
+    return {
+      entitlement: ENTITLEMENTS.SUSPENDED,
+      pastDueSince: siteState.pastDueSince || null,
+      softBlocked: true,
+      composeDesired: "stopped",
+      stripeStatus: stripeStatus || siteState.stripeStatus || null,
+    };
+  }
+
   const wired =
     siteState.configured ||
     Boolean(siteState.stripeSubscriptionId) ||

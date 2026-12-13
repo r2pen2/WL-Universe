@@ -8,7 +8,7 @@
     "stripeProductId": null,
     "stripePriceId": null
   },
-  "notes": "One shared Stripe product for all clients. Change product.monthlyRetainerUsd and redeploy to reprice everyone. Every client site has billingRequired=true: a failed payment starts 7 days of grace, then the site is paused, and after 14 days its container is stopped, but never before the client was warned: Joe approves each late-payment email at billing.joed.dev/admin/notices (lib/notices.js), and the pause comes at least 7 days after the warning is sent. joe-dobbelaar, wl-admin-portal and talk-about-dreams are exempt. A site with billingRequired but no subscription yet (the client hasn't signed up) stays active and gets no emails. A site with billedWith shares that site's payment (Stripe customer, subscription, billingRequired, exempt) instead of having its own: a-new-day-coaching-crm is billed with a-new-day-coaching and is named in its emails. Client billing details (stripeCustomerId, subscriptionStartsAt) are private: the deploy merges them in on glados from the SITE_BILLING_CLIENTS_JSON secret (scripts/billing/merge-private-clients.mjs). Clients sign up at their billing.joed.dev/join link.",
+  "notes": "One shared Stripe product for all clients. Change product.monthlyRetainerUsd and redeploy to reprice everyone. Every client site has billingRequired=true: a failed payment starts 7 days of grace, then the site is paused, and after 14 days its container is stopped, but never before the client was warned: Joe approves each late-payment email at billing.joed.dev/admin/notices (lib/notices.js), and the pause comes at least 7 days after the warning is sent. joe-dobbelaar, wl-admin-portal and talk-about-dreams are exempt. A site with billingRequired but no subscription yet (the client hasn't signed up) stays active and gets no emails. A site with billedWith shares that site's payment (Stripe customer, subscription, billingRequired, exempt) instead of having its own: a-new-day-coaching-crm is billed with a-new-day-coaching and is named in its emails. Client billing details (stripeCustomerId, subscriptionStartsAt) are private: the deploy merges them in on glados from the SITE_BILLING_CLIENTS_JSON secret (scripts/billing/merge-private-clients.mjs). Clients sign up at their billing.joed.dev/join link. takedownAt (ISO time, optional) is a manual deadline: unless the site is paid by then it is paused and stopped at that time, skipping the warning window; remove it to lift it.",
   "sites": [
     {
       "id": "nicole-levin",
@@ -66,6 +66,7 @@
         "berachorchestra.com",
         "www.berachorchestra.com"
       ],
+      "takedownAt": "2026-12-14T19:00:00-05:00",
       "billingRequired": true,
       "exempt": false,
       "stripeCustomerId": null,

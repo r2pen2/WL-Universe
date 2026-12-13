@@ -16,7 +16,7 @@ function catalogPath() {
 
 // Fields a site with `billedWith: "<other id>"` takes from that site, so the two are one payment: the
 // same Stripe customer and subscription, entitled together, paused together.
-const BILLED_WITH_FIELDS = ["stripeCustomerId", "stripeSubscriptionId", "billingRequired", "exempt", "billingSource"];
+const BILLED_WITH_FIELDS = ["stripeCustomerId", "stripeSubscriptionId", "billingRequired", "exempt", "billingSource", "takedownAt"];
 
 /** Resolve `billedWith` links (one level, to a site that isn't itself billed with another). */
 function resolveBilledWith(sites, file) {
