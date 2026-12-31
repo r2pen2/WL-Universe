@@ -219,13 +219,18 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
         window.location.reload();
       });
     } else {
-      authManager.signInWithGoogle().then(authUser => {
+      // Ties this click's log lines together. Reported after the window opens, so nothing delays it.
+      const attempt = Math.random().toString(36).slice(2, 10);
+      const signIn = authManager.signInWithGoogle();
+      authManager.reportSignIn?.({ outcome: "started", attempt });
+      signIn.then(authUser => {
         setCurrentSignIn(authUser);
         if (authUser) {
           const uid = authUser.uid;
           const displayName = authUser.displayName;
           authManager.createNewUser(uid, displayName, authUser.email);
           return authManager.isSiteAdmin(authUser).then((admin) => {
+            authManager.reportSignIn?.({ outcome: "signed_in", attempt, uid, email: authUser.email, admin });
             if (!admin) {
               setNotice(`You're signed in as ${authUser.email}, but we couldn't confirm that this account can edit this site. If you have another Google account, sign out and try that one.`);
             }
@@ -234,6 +239,7 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
       }).catch((err) => {
         console.warn(err);
         setCurrentSignIn(null);
+        authManager.reportSignIn?.({ outcome: "failed", attempt, code: err?.code || "unknown", detail: err?.message });
         // A second click replaces the first window; that one isn't a failure.
         if (err && err.code === "auth/cancelled-popup-request") { return; }
         setNotice(signInErrorMessage(err));

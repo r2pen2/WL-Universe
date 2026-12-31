@@ -8,6 +8,7 @@ const { listConfiguredSites, listSites, getSite } = require("./lib/sites");
 const { resolveSiteMiddleware } = require("./lib/context");
 const { createAuthRouter } = require("./routes/auth");
 const { createChangeRequestsRouter } = require("./routes/changeRequests");
+const { createSignInEventsRouter } = require("./routes/signInEvents");
 const { createWhoamiRouter } = require("./routes/whoami");
 const logger = require("./lib/logger");
 const { getOrCreateContext } = require("./lib/context");
@@ -46,6 +47,7 @@ app.get("/liveness", (_req, res) => {
 app.use(requireApiKey);
 app.use(resolveSiteMiddleware);
 app.use("/site-auth", createAuthRouter());
+app.use("/sign-in-events", createSignInEventsRouter());
 app.use("/change-requests", createChangeRequestsRouter());
 // Server-side "who is this admin" for other WL services (wl-events bookings admin, WL-39).
 app.use("/whoami", createWhoamiRouter());

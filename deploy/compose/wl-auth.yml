@@ -7,6 +7,9 @@ services:
       - ${WL_AUTH_ENV_FILE:-/opt/services/data/app-env/wl-auth.env}
     environment:
       PORT: "3022"
+      # Logs also go to the OpenTelemetry Collector (r2pen2/observability) → Loki, shown in Grafana.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: wl-auth
     volumes:
       # lib/sites.js falls back to /opt/services/data/app-env/<slug>-serviceAccountKey.json
       # (the same files each site's pre-migration server used) when no

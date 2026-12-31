@@ -101,10 +101,15 @@ describe("FooterAuthButton: sign-in feedback", () => {
   test("a failed sign-in says why, with the code", async () => {
     const authManager = fakeAuthManager(false)
     authManager.signInWithGoogle = jest.fn(() => Promise.reject({ code: "auth/popup-closed-by-user" }))
+    authManager.reportSignIn = jest.fn()
     signIn(authManager)
     const notice = await screen.findByRole("alert")
     expect(notice).toHaveTextContent("closed before sign-in finished")
     expect(notice).toHaveTextContent("(auth/popup-closed-by-user)")
+    // wl-auth hears about both ends of the same attempt.
+    const events = authManager.reportSignIn.mock.calls.map(([event]) => event)
+    expect(events).toMatchObject([{ outcome: "started" }, { outcome: "failed", code: "auth/popup-closed-by-user" }])
+    expect(events[0].attempt).toBe(events[1].attempt)
   })
 
   test("an account that can't edit the site is told so, by email", async () => {
