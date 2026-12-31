@@ -171,8 +171,21 @@ export function ContactInfoButton({link, color}) {
 /** @deprecated Old name for ContactInfoButton. */
 export const SiteSettingsButton = ContactInfoButton;
 
+/** What to tell someone whose Google sign-in failed. Ends with Firebase's code, so a screenshot is enough to debug from. */
+export function signInErrorMessage(error) {
+  const code = (error && error.code) || "unknown error";
+  const messages = {
+    "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
+    "auth/popup-closed-by-user": "The Google sign-in window closed before sign-in finished. Please try again, or try another browser.",
+    "auth/network-request-failed": "Couldn't reach Google to sign you in. Check your connection, turn off any ad blocker and try again.",
+    "auth/web-storage-unsupported": "This browser is blocking the storage sign-in needs. Turn off private browsing or allow cookies, then try again.",
+  };
+  return `${messages[code] || "Sign-in didn't work. Please try again."} (${code})`;
+}
+
 /**
- * Admin sign-in/sign-out control for site footers. When an admin of the site is signed in, a
+ * Admin sign-in/sign-out control for site footers. A failed sign-in, or one with an account that can't
+ * edit this site, says so under the control. When an admin of the site is signed in, a
  * RequestChangesButton and a Contact info button appear directly under it, and WL contact
  * components (WLEmailAddress etc.) become editable through the Contact info menu.
  * @param {AuthenticationManager} authManager - AuthenticationManager instance for this site
@@ -191,6 +204,7 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
   }, [authManager, setCurrentSignIn])
 
   const isAdmin = useIsSiteAdmin(authManager, currentSignIn);
+  const [notice, setNotice] = useState("");
 
   // Lets every WL contact component on the page open the Contact info menu for admins.
   useEffect(() => {
@@ -198,6 +212,7 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
   }, [isAdmin]);
 
   function handleSignInClick() {
+    setNotice("");
     if (authManager.auth.currentUser) {
       setCurrentSignIn(null);
       signOut(authManager.auth).then(() => {
@@ -210,10 +225,18 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
           const uid = authUser.uid;
           const displayName = authUser.displayName;
           authManager.createNewUser(uid, displayName, authUser.email);
+          return authManager.isSiteAdmin(authUser).then((admin) => {
+            if (!admin) {
+              setNotice(`You're signed in as ${authUser.email}, but we couldn't confirm that this account can edit this site. If you have another Google account, sign out and try that one.`);
+            }
+          });
         }
       }).catch((err) => {
         console.warn(err);
         setCurrentSignIn(null);
+        // A second click replaces the first window; that one isn't a failure.
+        if (err && err.code === "auth/cancelled-popup-request") { return; }
+        setNotice(signInErrorMessage(err));
       });
     }
   }
@@ -232,7 +255,13 @@ export function FooterAuthButton({authManager, currentSignIn, setCurrentSignIn, 
 
   // Visitors get exactly the control they always did; admins get the request button stacked under it.
   if (!isAdmin) {
-    return authControl;
+    if (!notice) { return authControl; }
+    return (
+      <div style={{display: "flex", flexDirection: "column", alignItems: "center"}}>
+        {authControl}
+        <Text role="alert" aria-label="admin-login-notice" size="$sm" color={color} css={{textAlign: "center", maxWidth: "28rem"}}>{notice}</Text>
+      </div>
+    );
   }
 
   return (

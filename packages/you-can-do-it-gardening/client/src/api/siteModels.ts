@@ -292,6 +292,55 @@ export class NewHampshireItem extends SiteModel {
   }
 }
 
+/** An entry on the Restoration Project page. Every field is optional, so it can be just a photo or just text. */
+export class RestorationProjectItem extends SiteModel {
+  constructor() {
+    super("restoration-project-items", "Restoration Project Entry")
+  }
+  booleans = {}
+  images = {
+    imageSource: "",
+  }
+  numbers = {
+    order: null,
+  }
+  shortStrings = {
+    title: "",
+  }
+  longStrings = {
+    description: "",
+  }
+
+  /** Editor hints for ModelEditModal. */
+  fieldLabels = {
+    imageSource: "Photo",
+    order: "Order (1 is first)",
+    title: "Title (optional)",
+    description: "Text (optional)",
+  }
+
+  fillConstantExampleData() {
+    this.images.imageSource = "https://ih1.redbubble.net/image.3309736636.6267/st,small,507x507-pad,600x600,f8f8f8.jpg";
+    this.shortStrings.title = "Clearing the old beds";
+    this.longStrings.description = "Before we could plant anything, the overgrowth had to go.";
+    return this;
+  }
+
+  static examples = {
+    default: (new RestorationProjectItem()).fillConstantExampleData().toFirestore(),
+  }
+
+  fromFirestore(data: any) : RestorationProjectItem {
+    const rpi = new RestorationProjectItem();
+    rpi.id = data.id;
+    rpi.numbers.order = data.order ?? null;
+    rpi.images.imageSource = data.imageSource || "";
+    rpi.shortStrings.title = data.title || "";
+    rpi.longStrings.description = data.description || "";
+    return rpi;
+  }
+}
+
 export class ClientItem extends SiteModel {
   constructor() {
     super("client-pictures", "Client Picture")
