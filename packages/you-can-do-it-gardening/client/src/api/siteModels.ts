@@ -292,10 +292,10 @@ export class NewHampshireItem extends SiteModel {
   }
 }
 
-/** An entry on the Restoration Project page. Every field is optional, so it can be just a photo or just text. */
+/** An entry on the Park Restoration page. Every field is optional, so it can be just a photo or just text. */
 export class RestorationProjectItem extends SiteModel {
   constructor() {
-    super("restoration-project-items", "Restoration Project Entry")
+    super("restoration-project-items", "Park Restoration Entry")
   }
   booleans = {}
   images = {

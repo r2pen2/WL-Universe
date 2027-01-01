@@ -44,6 +44,10 @@ const collapseItems = [
     href: "gallery",
   },
   {
+    name: "Park Restoration",
+    href: "restoration-project",
+  },
+  {
     name: "Find Me",
     href: "find-me",
   },
@@ -96,6 +100,13 @@ function NavbarPages() {
         itemCss={{fontSize: navbarItemFontSize}}
       >
         Gallery
+      </NextUINavbar.Link>
+      <NextUINavbar.Link 
+        isActive={checkLinkActive("restoration-project")}
+        href="restoration-project"
+        itemCss={{fontSize: navbarItemFontSize}}
+      >
+        Park Restoration
       </NextUINavbar.Link>
       <NextUINavbar.Link 
         isActive={checkLinkActive("find-me")}

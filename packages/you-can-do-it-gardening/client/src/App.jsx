@@ -83,7 +83,6 @@ function App() {
                 <Route path="/resources" element={<Resources />} />
                 <Route path="/gallery" element={<Gallery />} />
                 <Route path="/find-me" element={<FindMe />} />
-                {/* Not in the menu until Jess has filled it in. */}
                 <Route path="/restoration-project" element={<RestorationProject />} />
                 {/* <Route path="/faq" element={<FAQ />} /> */}
               </Routes>

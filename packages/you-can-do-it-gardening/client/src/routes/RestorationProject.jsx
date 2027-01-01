@@ -15,8 +15,8 @@ import { RestorationProjectItem } from '../api/siteModels.ts';
 import { CurrentSignInContext } from '../App';
 
 /**
- * The restoration project: an editable introduction, then entries with a photo, a title and text (each
- * optional), in order. Editing uses the permissions Jess already has: site text for the introduction and
+ * The Park Restoration page (/restoration-project): an editable introduction, then entries with a photo,
+ * a title and text (each optional), in order. Editing uses the permissions Jess already has: site text for the introduction and
  * gallery pictures for the entries.
  */
 export default function RestorationProject() {
@@ -49,14 +49,14 @@ export default function RestorationProject() {
   return (
     <WLSpinnerPage dependencies={[itemsFetched]}>
       <ModelEditModal open={editModalOpen} setOpen={setEditModalOpen} model={currentModel} />
-      <WLBlockHeader text="Restoration Project" color={blockHeaderFill} short />
+      <WLBlockHeader text="Park Restoration" color={blockHeaderFill} short />
       <section className="restoration-project">
         <WLLayoutText firestoreId="restoration-project-intro" align="center" editable={userCanEditText}>
           {userCanEditText ? "Click here to add an introduction." : ""}
         </WLLayoutText>
         {items.map((item) => (
           <article className="restoration-project-item" key={item.id}>
-            {item.imageSource && <img className="img-shadow" src={cmsAssetUrl(item.imageSource)} alt={item.title || "Restoration project"} />}
+            {item.imageSource && <img className="img-shadow" src={cmsAssetUrl(item.imageSource)} alt={item.title || "Park restoration"} />}
             <div className="restoration-project-item-text">
               {item.title && <Text h2 size="$2xl">{item.title}</Text>}
               {item.description && <Text css={{whiteSpace: "pre-line"}}>{item.description}</Text>}
