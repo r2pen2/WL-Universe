@@ -57,7 +57,8 @@ export const ELEMENTS = {
 
 const WL_ANY = Object.values(ELEMENTS).map((e) => e.wl).join(",");
 const WIDTH = 1440;
-const CONCURRENCY = 3;
+/** Sites loaded at once. The snapshot job on glados asks for 1 (`wlParallel=1`) to save memory. */
+const CONCURRENCY = Number(new URLSearchParams(window.location.search).get("wlParallel")) || 3;
 
 // ------------------------------------------------------------------ copying with styles
 
