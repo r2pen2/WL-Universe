@@ -33,7 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           # Test key only: deletes the PR's wl-events Stripe webhook endpoint (wl-events-qa-env.mjs).
-          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_QA_STRIPE_SECRET_KEY || secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
         run: |
           set -euo pipefail
           # Open PRs keep their previews. If GitHub can't be asked, skip the sweep rather than
