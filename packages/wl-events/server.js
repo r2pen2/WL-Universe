@@ -89,6 +89,9 @@ const limiter = (name, max, windowMs = 15 * 60 * 1000) =>
 const checkoutLimiter = limiter("WL_EVENTS_CHECKOUT_RATE_LIMIT", 20);
 const publicLimiter = limiter("WL_EVENTS_PUBLIC_RATE_LIMIT", 600);
 const opsLimiter = limiter("WL_EVENTS_OPS_RATE_LIMIT", 60);
+// Checking someone in at the door is two requests (the check-in, then the roster again), and every phone
+// on the room's Wi-Fi shares an address: a full room has to fit well inside this.
+const rosterLimiter = limiter("WL_EVENTS_ROSTER_RATE_LIMIT", 600);
 const bookingLimiter = limiter("WL_EVENTS_BOOKING_RATE_LIMIT", 20);
 const requireBookingsAdmin = createRequireBookingsAdmin();
 
@@ -254,7 +257,7 @@ async function eventParam(req, res, next) {
   }
 }
 
-const eventAdmin = [opsLimiter, resolveSiteMiddleware, requireBookingsAdmin, eventParam];
+const eventAdmin = [rosterLimiter, resolveSiteMiddleware, requireBookingsAdmin, eventParam];
 
 /**
  * The event's roster: { ok, event: { id, title, startsAt, status, capacity }, registrations: [...],

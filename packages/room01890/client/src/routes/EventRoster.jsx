@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { AuthenticationManager } from "../libraries/Web-Legos/api/auth.ts";
 import { cancelRegistration, fetchEventRoster, refundEveryone, setRegistrationCheckedIn } from "../libraries/Web-Legos/api/services.ts";
 import { formatEventWhen } from "../libraries/Web-Legos/api/events.js";
+import { toCsv } from "../libraries/Web-Legos/api/csv.js";
 import { useEditPermissions } from "../api/permissions.jsx";
 import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
 
@@ -33,6 +34,8 @@ export default function EventRoster() {
 }
 
 const usd = (cents) => (Number(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+/** What a refund would still send back, in cents (part may have been refunded in Stripe already). */
+const refundable = (r) => Math.max(0, (Number(r.amountTotal) || 0) - (Number(r.amountRefunded) || 0));
 const STATUS_LABELS = { paid: "Paid", held: "In checkout", cancelled: "Cancelled (not refunded)", refunded: "Refunded" };
 
 function paidLabel(r) {
@@ -46,7 +49,6 @@ function paidLabel(r) {
 
 /** The roster as a CSV file (WL-29). */
 function downloadCsv(roster) {
-  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const head = ["Name", "Email", "Spots", "Status", "Paid (USD)", "Paid at", "Refunded (USD)", "Checked in", "Checked in at"];
   const rows = roster.registrations.map((r) => [
     r.name,
@@ -59,8 +61,7 @@ function downloadCsv(roster) {
     r.checkedIn ? "yes" : "no",
     r.checkedInAt || "",
   ]);
-  const csv = [head, ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([toCsv([head, ...rows])], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = `roster-${(roster.event.title || roster.event.id).replace(/[^A-Za-z0-9]+/g, "-").toLowerCase()}.csv`;
@@ -84,7 +85,9 @@ function RosterAdmin() {
     try {
       setState({ roster: await fetchEventRoster(id, await idToken()), loaded: true, error: "" });
     } catch (err) {
-      setState({ roster: null, loaded: true, error: err.message || "Couldn't load the roster." });
+      // Keep the list that's on screen: a dropped connection at the door shouldn't empty the page.
+      const error = err.message || "Couldn't load the roster.";
+      setState((s) => ({ roster: s.roster, loaded: true, error: s.roster ? `This list may be out of date: ${error}` : error }));
     }
   }, [id, idToken]);
 
@@ -103,10 +106,10 @@ function RosterAdmin() {
     setBusy(key);
     try {
       await fn();
-      await load();
     } catch (err) {
       window.alert(err.message || "That didn't work. Please try again.");
     }
+    await load(); // after a failure too: the registration may have changed in Stripe or on another phone
     setBusy("");
   }
 
@@ -116,8 +119,8 @@ function RosterAdmin() {
     const spots = `${r.quantity} ${r.quantity === 1 ? "spot" : "spots"}`;
     const what = refund
       ? r.status === "cancelled"
-        ? `Refund ${usd(r.amountTotal || 0)} to ${r.name}? Their spots are already free.`
-        : `Refund ${usd(r.amountTotal || 0)} to ${r.name} and free their ${spots}?`
+        ? `Refund ${usd(refundable(r))} to ${r.name}? Their spots are already free.`
+        : `Refund ${usd(refundable(r))} to ${r.name} and free their ${spots}?`
       : `Cancel ${r.name}'s ${spots} without a refund? The spots open up again; you can still refund later.`;
     const policy = roster.policy ? `\n\nYour policy: ${roster.policy}` : "";
     if (!window.confirm(what + policy)) return;
@@ -125,8 +128,8 @@ function RosterAdmin() {
   }
 
   function refundAll() {
-    const due = roster.registrations.filter((r) => (r.status === "paid" || r.status === "cancelled") && r.amountTotal);
-    if (!due.length) return window.alert("Nobody on this event has a payment left to refund.");
+    const due = roster.registrations.filter((r) => r.status === "paid" && r.amountTotal);
+    if (!due.length) return window.alert("Nobody with spots on this event has a payment left to refund.");
     if (!window.confirm(`Refund all ${due.length} paid registrations for this cancelled event?`)) return;
     run("all", async () => {
       const result = await refundEveryone(id, await idToken());

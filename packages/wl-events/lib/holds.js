@@ -84,6 +84,8 @@ async function attachSession(db, site, registrationId, session) {
  *   expired → paid (a late completion):     paid += q, logged if that oversells
  *   paid → refunded / cancelled (WL-30):    paid -= q (the spots are free again)
  *   cancelled → refunded (refunded later):  no counter change
+ *   held / expired → refunded (Stripe's charge.refunded arrived before the "completed" event):
+ *                                           held -= q / no change; the later "paid" then does nothing
  *   anything else: no change
  * Returns { found, changed, from, to, registration }.
  */
@@ -103,7 +105,8 @@ async function settleInTransaction(tx, db, site, registrationId, to, fields = {}
   else if (to === "paid" && from === "expired") next = { held, paid: paid + q };
   else if (to === "expired" && from === "held") next = { held: Math.max(0, held - q), paid };
   else if ((to === "refunded" || to === "cancelled") && from === "paid") next = { held, paid: Math.max(0, paid - q) };
-  else if (to === "refunded" && from === "cancelled") next = { held, paid };
+  else if (to === "refunded" && from === "held") next = { held: Math.max(0, held - q), paid };
+  else if (to === "refunded" && (from === "cancelled" || from === "expired")) next = { held, paid };
   if (!next) return { found: true, changed: false, from, to: from, registration: reg };
 
   if (to === "paid" && from === "expired") {

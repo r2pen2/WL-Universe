@@ -7,6 +7,7 @@
 // Refunds are direct-charge refunds on the site's connected account (the Stripe-Account header,
 // { stripeAccount } in the SDK). A refund made in Heidi's own Stripe dashboard comes back as a
 // charge.refunded webhook, which marks the registration (or booking) the same way.
+const { randomUUID } = require("node:crypto");
 const { getStripe } = require("./stripe-client");
 const { getSite, siteForAccount } = require("./sites");
 const { registrationsCollection, bookingsCollection, stripeEventsCollection } = require("./collections");
@@ -102,8 +103,13 @@ async function setCheckedIn(db, site, eventId, registrationId, checkedIn, { by =
 
 /**
  * Cancels a registration (WL-30) and, with `refund`, refunds its payment in full on the connected
- * account first. Idempotent: Stripe's idempotency key is per registration, and a registration that's
- * already refunded answers as it is. Returns { row, refundId, changed }.
+ * account first. A registration that's already refunded answers as it is. Returns { row, refundId, changed }.
+ *
+ * Nobody is refunded twice: the refund has no `amount`, so Stripe refunds what's left of the charge, never
+ * more than was paid, and answers charge_already_refunded after that (also to a concurrent request).
+ * The idempotency key is new for each attempt and covers the SDK's own network retries. It must not be
+ * fixed per registration: Stripe replays a key's first answer, errors included, for at least 24 hours, so
+ * one failed refund would keep failing all day.
  *   paid → refunded (refund) or cancelled (no refund); cancelled → refunded (refund later)
  */
 async function cancelRegistration(db, site, eventId, registrationId, { refund, by = "", now = Date.now(), stripe } = {}) {
@@ -129,23 +135,38 @@ async function cancelRegistration(db, site, eventId, registrationId, { refund, b
           reason: "requested_by_customer",
           metadata: { site: site.slug, eventId, registrationId },
         },
-        { stripeAccount: reg.stripeAccount || site.stripeAccount, idempotencyKey: `wl-events-refund-${registrationId}` },
+        { stripeAccount: reg.stripeAccount || site.stripeAccount, idempotencyKey: `wl-events-refund-${registrationId}-${randomUUID()}` },
       );
+      // "pending" is fine (Stripe waits for the balance to cover it); these two returned no money.
+      if (result.status === "failed" || result.status === "canceled") {
+        throw Object.assign(new Error(`refund ${result.id} is ${result.status}`), { code: result.failure_reason });
+      }
     } catch (error) {
       if (error.statusCode === 503 && !error.type) throw error; // Stripe isn't configured here
       // Already refunded in the dashboard: the charge.refunded webhook marks it; do the same now.
       if (error.code === "charge_already_refunded") {
-        result = { id: null, amount: Number(reg.amountTotal) };
+        result = null;
       } else {
         logger.error("refund_failed", { site: site.slug, registrationId, error: error.message, code: error.code });
         throw httpError(503, "Stripe didn't take the refund. Try again, or refund it in Stripe.", { reason: "stripe-error" });
       }
     }
-    refundId = result.id || null;
-    fields = { ...fields, refundId, amountRefunded: result.amount ?? Number(reg.amountTotal), refundedAt: at, refundedBy: by || null, refundSource: "admin" };
+    refundId = result?.id || null;
+    // The whole payment is refunded now. result.amount can be less: only what an earlier partial refund left.
+    fields = { ...fields, amountRefunded: Number(reg.amountTotal), refundedAt: at };
+    fields = refundId ? { ...fields, refundId, refundedBy: by || null, refundSource: "admin" } : { ...fields, refundSource: "stripe" };
   }
 
-  const settled = await db.runTransaction((tx) => settleInTransaction(tx, db, site, registrationId, refund ? "refunded" : "cancelled", fields));
+  const settled = await db.runTransaction(async (tx) => {
+    const s = await settleInTransaction(tx, db, site, registrationId, refund ? "refunded" : "cancelled", fields);
+    // The webhook for this very refund can get here first and free the spots; still record who refunded it.
+    if (refundId && !s.changed && s.registration?.status === "refunded") {
+      const registration = { ...s.registration, ...fields };
+      tx.set(db.collection(registrationsCollection(site)).doc(registrationId), registration);
+      return { ...s, changed: true, registration };
+    }
+    return s;
+  });
   logger.info(refund ? "registration_refunded" : "registration_cancelled", { site: site.slug, eventId, registrationId, from: settled.from, to: settled.to });
   return { row: rosterRow({ ...settled.registration, id: registrationId }), refundId, changed: settled.changed };
 }
@@ -153,11 +174,12 @@ async function cancelRegistration(db, site, eventId, registrationId, { refund, b
 /**
  * Refunds everyone still holding spots on a cancelled event (the WL-30 decision: cancelling an event
  * doesn't refund anyone by itself; the admin presses "Refund everyone" on the roster). Each refund is
- * its own call, so one failure doesn't stop the rest. Returns { refunded, failed: [{ id, error }] }.
+ * its own call, so one failure doesn't stop the rest. Registrations the admin had already cancelled without
+ * a refund are left alone (each still has its own Refund button). Returns { refunded, failed: [{ id, name, error }] }.
  */
 async function refundEveryone(db, site, event, { by = "", now = Date.now(), stripe } = {}) {
   const snap = await db.collection(registrationsCollection(site)).where("eventId", "==", event.id).get();
-  const due = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((r) => (r.status === "paid" || r.status === "cancelled") && r.paymentIntentId && Number(r.amountTotal) > 0);
+  const due = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((r) => r.status === "paid" && r.paymentIntentId && Number(r.amountTotal) > 0);
   let refunded = 0;
   const failed = [];
   for (const reg of due) {
@@ -188,6 +210,7 @@ async function findByPaymentIntent(db, site, paymentIntentId, { bookings = false
 /**
  * charge.refunded on a connected account (WL-30): a full refund marks the registration refunded and
  * frees its spots (or cancels the booking and frees its time); a partial one only records the amount.
+ * Stripe doesn't deliver events in order: see refundInTransaction.
  * Idempotent on event.id like the checkout events. Charges that aren't ours are ignored.
  */
 async function handleChargeRefunded(event, { env = process.env, now = Date.now(), dbFor } = {}) {
@@ -222,21 +245,11 @@ async function handleChargeRefunded(event, { env = process.env, now = Date.now()
 
   const full = charge.refunded === true;
   const at = new Date(now).toISOString();
-  const fields = { amountRefunded: Number(charge.amount_refunded) || 0, refundSource: "stripe" };
   const eventRef = db.collection(stripeEventsCollection(site)).doc(event.id);
   const result = await db.runTransaction(async (tx) => {
     const seen = await tx.get(eventRef);
     if (seen.exists) return { duplicate: true };
-    let settled;
-    if (kind === "booking") {
-      settled = full
-        ? await settleBookingInTransaction(tx, db, site, refId, "cancelled", { ...fields, refundedAt: at, cancelledAt: at, cancelledBy: "stripe-refund" })
-        : await patchInTransaction(tx, db.collection(bookingsCollection(site)).doc(refId), fields);
-    } else {
-      settled = full
-        ? await settleInTransaction(tx, db, site, refId, "refunded", { ...fields, refundedAt: at })
-        : await patchInTransaction(tx, db.collection(registrationsCollection(site)).doc(refId), fields);
-    }
+    const settled = await refundInTransaction(tx, db, site, { kind, refId, charge, paymentIntentId, account: event.account, full, at });
     tx.set(eventRef, {
       type: event.type,
       ...(kind === "booking" ? { bookingId: refId } : { registrationId: refId }),
@@ -259,13 +272,40 @@ async function handleChargeRefunded(event, { env = process.env, now = Date.now()
   };
 }
 
-/** Merges `fields` into a document inside a transaction (reads first). Same shape as a settle result. */
-async function patchInTransaction(tx, ref, fields) {
+/**
+ * Records a refunded charge on its registration or booking inside a transaction (reads first), and for a
+ * full refund settles it. Same shape as a settle result. Safe in any order with the other writers:
+ *   - after the roster's own refund: keeps who refunded it and when;
+ *   - a late partial refund event: amount_refunded is a running total, so the larger one stands;
+ *   - before checkout.session.completed: the record ends here, with the payment's details filled in, and
+ *     the later "paid" changes nothing;
+ *   - a booking cancelled on the site first (its refund is then made in Stripe): the refund is added to it.
+ */
+async function refundInTransaction(tx, db, site, { kind, refId, charge, paymentIntentId, account, full, at }) {
+  const isBooking = kind === "booking";
+  const ref = (isBooking ? db.collection(bookingsCollection(site)) : db.collection(registrationsCollection(site))).doc(refId);
   const snap = await tx.get(ref);
   if (!snap.exists) return { found: false, changed: false };
-  const data = snap.data();
-  tx.set(ref, { ...data, ...fields });
-  return { found: true, changed: true, from: data.status, to: data.status };
+  const prev = snap.data();
+  const fields = {
+    amountRefunded: Math.max(Number(prev.amountRefunded) || 0, Number(charge.amount_refunded) || 0),
+    refundSource: (prev.refundedAt && prev.refundSource) || "stripe",
+    paymentIntentId: prev.paymentIntentId || paymentIntentId,
+    amountTotal: prev.amountTotal ?? charge.amount ?? null,
+    currency: prev.currency || charge.currency || null,
+    stripeAccount: prev.stripeAccount || account,
+    ...(full ? { refundedAt: prev.refundedAt || at } : {}),
+  };
+  if (full) {
+    const settled = isBooking
+      ? await settleBookingInTransaction(tx, db, site, refId, "cancelled", { ...fields, cancelledAt: at, cancelledBy: "stripe-refund" })
+      : await settleInTransaction(tx, db, site, refId, "refunded", fields);
+    if (settled.changed) return settled;
+  }
+  // An expired booking holds no time, so it only needs the status that a late "paid" can't confirm.
+  const status = full && isBooking && prev.status === "expired" ? "cancelled" : prev.status;
+  tx.set(ref, { ...prev, ...fields, status });
+  return { found: true, changed: true, from: prev.status, to: status };
 }
 
 module.exports = {
