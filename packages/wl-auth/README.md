@@ -17,6 +17,16 @@ For other WL services (wl-events' bookings admin, WL-39). Send the site admin's 
 Admin on the site's project and answers `{ ok, uid, email, permissions }`, the same check `/change-requests`
 makes (SSO admins of the site are `op`). 401 without a token or with a bad one.
 
+## Logs, and debugging a failed admin sign-in
+
+Logs go to stdout (logs.joed.dev) and, with `OTEL_EXPORTER_OTLP_ENDPOINT` set, through the OpenTelemetry
+Collector to Loki (14 days). In Grafana → Explore → Loki: `{service_name="wl-auth"} |= "sign_in"`.
+
+Google sign-in happens in the browser, so `FooterAuthButton` reports each step to `POST /sign-in-events`:
+`sign_in_started`, then `sign_in_failed` (Firebase `code`) or `sign_in_signed_in` (`email`, `admin`), with a
+shared `attempt` id. A start with nothing after it means Google's window never reported back. The browser sends
+these, so treat them as hints, not proof.
+
 ## Content change requests
 
 `POST /change-requests` (a site admin, signed in) files a Plane ticket labelled with the site's slug.

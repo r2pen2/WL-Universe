@@ -120,7 +120,7 @@
       "label": "Room 01890 (rebuild of room01890.com)",
       "kind": "marketing_site",
       "ownership": "client",
-      "domains": ["room01890.com", "www.room01890.com", "room01890.joed.dev"],
+      "domains": ["room01890.com", "www.room01890.com"],
       "cms": true,
       "formsMail": true,
       "firebaseProject": "wladminportal",

@@ -10,6 +10,7 @@ import Resources from './routes/Resources';
 import FindMe from './routes/FindMe';
 import Footer from './components/Footer';
 import Gallery from './routes/Gallery';
+import RestorationProject from './routes/RestorationProject';
 // FAQ is hidden for now (WL-13): no route, no menu link. Uncomment both to bring it back.
 // import FAQ from "./routes/FAQ";
 import { AuthenticationManager, WLPermissionsConfig } from './libraries/Web-Legos/api/auth.ts';
@@ -82,6 +83,8 @@ function App() {
                 <Route path="/resources" element={<Resources />} />
                 <Route path="/gallery" element={<Gallery />} />
                 <Route path="/find-me" element={<FindMe />} />
+                {/* Not in the menu until Jess has filled it in. */}
+                <Route path="/restoration-project" element={<RestorationProject />} />
                 {/* <Route path="/faq" element={<FAQ />} /> */}
               </Routes>
             <Footer/>

@@ -18,8 +18,17 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       traefik.enable: "true"
-      traefik.http.routers.room01890.rule: Host(`room01890.joed.dev`) || Host(`room01890.com`) || Host(`www.room01890.com`)
+      traefik.http.routers.room01890.rule: Host(`room01890.com`) || Host(`www.room01890.com`)
       traefik.http.routers.room01890.entrypoints: web
+      traefik.http.routers.room01890.service: room01890
+      # The old joed.dev URL is retired: 301 to the same path (and query) on room01890.com.
+      traefik.http.routers.room01890-joed-dev.rule: Host(`room01890.joed.dev`)
+      traefik.http.routers.room01890-joed-dev.entrypoints: web
+      traefik.http.routers.room01890-joed-dev.service: room01890
+      traefik.http.routers.room01890-joed-dev.middlewares: room01890-to-com
+      traefik.http.middlewares.room01890-to-com.redirectregex.regex: ^https?://room01890\.joed\.dev(.*)
+      traefik.http.middlewares.room01890-to-com.redirectregex.replacement: https://room01890.com$${1}
+      traefik.http.middlewares.room01890-to-com.redirectregex.permanent: "true"
       traefik.http.services.room01890.loadbalancer.server.port: "8080"
 
 networks:

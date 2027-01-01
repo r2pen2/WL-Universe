@@ -1,6 +1,6 @@
 # room01890
 
-Rebuild of room01890.com (a Wix site) as a WL site, served at **https://room01890.joed.dev**.
+Rebuild of room01890.com (a Wix site) as a WL site, served at **https://room01890.com** (www.room01890.com also serves). The old URL, room01890.joed.dev, is a permanent (301) redirect to room01890.com that keeps the path and query.
 
 - Pages: `/` (Hero, Meeting Space, Events & Games, Our Space gallery and lightbox, Get in Touch form), `/events` and `/events/:id` (see [Events](#events)), `/book-online` (Consultation service card), and the admin-only `/admin/storefront` (see [Storefront settings](#storefront-settings)).
 - Data: wl-cms site `room01890`, siteKey **`R01`**, in the shared `wladminportal` Firebase project. Text lives in `siteText-R01`, images in `siteImages-R01`, users in `users-R01`. Inquiry-form responses go through wl-forms (`formId: room01890-inquiry`), plus an email via site-mail (`SITE_ROOM01890_*`).
@@ -62,7 +62,7 @@ npm run client -- room01890   # port 3113; needs the local stack (npm run stack)
 
 ## Deploy
 
-The site deploys like the other SPA sites, through `publish-app-images.yml` (`deploy/compose/room01890.yml`, with a Traefik rule for `room01890.joed.dev`).
+The site deploys like the other SPA sites, through `publish-app-images.yml` (`deploy/compose/room01890.yml`, with a Traefik rule for `room01890.com` and `www.room01890.com`, plus a 301 redirect from `room01890.joed.dev`).
 
 On its first prod deploy, `scripts/glados/provision-site.sh` sets up the site on glados:
 
@@ -72,4 +72,4 @@ On its first prod deploy, `scripts/glados/provision-site.sh` sets up the site on
 
 After that first deploy, run the seed script once.
 
-Admin sign-in (Google) also needs `room01890.joed.dev` listed under *Authorized domains* in the wladminportal Firebase Auth settings.
+Admin sign-in (Google) also needs `room01890.com` and `www.room01890.com` listed under *Authorized domains* in the wladminportal Firebase Auth settings.
