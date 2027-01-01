@@ -118,6 +118,7 @@ function siteRows() {
       customer: customerId ? dir.customers[customerId] || { id: customerId, email: null, name: null } : null,
       subscription,
       conflicts: (entry?.conflicts || []).map((id) => describeSubscription(dir, dir.subscriptions[id])).filter(Boolean),
+      monthlyUsd: catalog.monthlyUsdFor(site),
       startsAt: site.subscriptionStartsAt || null,
       entitlement: st.entitlement || null,
       stripeStatus: st.stripeStatus || null,

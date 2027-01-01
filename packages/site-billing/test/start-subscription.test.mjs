@@ -15,6 +15,7 @@ const { mergeClients } = await import(new URL("../../../scripts/billing/merge-pr
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "site-billing-start-"));
 const merged = JSON.parse(fs.readFileSync(path.join(repoRoot, "deploy/billing/sites.json"), "utf8"));
 merged.product.stripePriceId = "price_20";
+merged.sites.find((s) => s.id === "room01890").stripePriceId = "price_40";
 mergeClients(merged, {
   "nicole-levin": { stripeCustomerId: "cus_SECRETnl" },
   "a-new-day-coaching": { stripeCustomerId: "cus_SECRETandc", subscriptionStartsAt: "2027-02-01" },
@@ -177,6 +178,22 @@ test("confirm: send_invoice subscription linked to the site and riders, invoice 
   const linked = directory.snapshot().bySite["nicole-levin"];
   assert.equal(linked.subscriptionId, r.subscription.id, "the directory is refreshed: the row shows as linked");
   assert.equal(await statusOf(start.startSubscription({ site: "nicole-levin", email: "nicole@example.com", confirm: true }, { stripe, now: NOW, env: ENV, fetchImpl: mail.fetchImpl })), 409, "already linked to a live subscription");
+});
+
+test("room01890 starts at its own $40: the plan, the subscription and the email", async () => {
+  fresh();
+  const stripe = fakeStripe();
+  const mail = fakeMail();
+  const input = { site: "room01890", email: "client@example.com" };
+  const ctx = { stripe, now: NOW, env: ENV, fetchImpl: mail.fetchImpl };
+  const { plan } = await start.startSubscription(input, ctx);
+  assert.deepEqual(plan.price, { id: "price_40", name: "Standard web hosting", monthlyUsd: 40 });
+  assert.match(plan.summary, /\(\$40\.00\/month\) for room01890/);
+  await start.startSubscription({ ...input, confirm: true }, ctx);
+  const [, params] = stripe.calls.find(([n]) => n === "subscriptions.create");
+  assert.deepEqual(params.items, [{ price: "price_40" }]);
+  assert.equal(mail.sent[0].body.subject, "Hosting for Room 01890: invoice for $40.00");
+  assert.match(mail.sent[0].body.text, /\$40\.00 a month/);
 });
 
 test("a double click is one subscription: same idempotency keys within ten minutes", async () => {

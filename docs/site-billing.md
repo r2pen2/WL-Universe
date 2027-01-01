@@ -74,7 +74,7 @@ Conflicts (another live subscription also claims the site) show in red. Actions:
 | Link catalog customers' subscriptions | The backfill: for each site whose fallback customer (SITE_BILLING_CLIENTS_JSON) has **exactly one** live subscription that names no site yet, adds the site (and riders) to its `site_ids`. Lists what it would do, and what it skips and why (no live subscription / several / already names other sites), then asks. |
 
 **Start subscription, on confirm** ([`lib/start-subscription.js`](../packages/site-billing/lib/start-subscription.js)):
-1. Finds or creates the customer, then creates the subscription on the shared price with
+1. Finds or creates the customer, then creates the subscription on the site's price with
    `collection_method: send_invoice`, `days_until_due: 7`, metadata `wlSiteId` + `site_ids` (the site and
    its riders, so it's linked at once), `payment_settings.save_default_payment_method: on_subscription`
    (paying saves the card; see *Save card, then autopay* below), `trial_end` when `subscriptionStartsAt` is
@@ -225,9 +225,52 @@ hasn't signed up yet (no subscription) stays up and gets no emails: see
 ## Shared product
 
 All clients buy the same Stripe product, **Standard web hosting**
-(`$20/month`). Price lives on `catalog.product`, not per site. To reprice
-everyone: change `product.monthlyRetainerUsd` and redeploy — bootstrap creates
-the new Price and migrates every existing subscription.
+(`$20/month`, `product.monthlyRetainerUsd`). Changing that amount and redeploying
+changes what **new** sign-ups pay. Bootstrap moves an existing subscription to the
+new price only if the catalog names it (`stripeSubscriptionId`), and the deployed
+catalog names none, so reprice existing clients in the Stripe Dashboard.
+
+### A site with its own price
+
+Set `monthlyRetainerUsd` on the site in both catalogs (`deploy/billing/sites.json`
+and `packages/site-billing/data/sites.json`), as `room01890` has (`40`). On deploy,
+bootstrap finds or creates that monthly Price on the same Stripe product and writes
+its id to the site's `stripePriceId` in the live catalog; don't fill that in by hand.
+
+- *Start subscription*, the join link and `/v1/subscribe` all use the site's price.
+  If its `stripePriceId` is missing they refuse (503, or 400 for `/v1/subscribe`); they
+  never fall back to the shared price. PR previews have no price for these sites.
+- Changing the shared amount never touches these sites, and the other way round.
+- Sites `billedWith` another site follow the paying site's price.
+
+## Sign up a client
+
+After the deploy that has the site (and its price) in the catalog, use one of these.
+
+**Start subscription (simplest; no customer id or secret needed).** On
+`billing.joed.dev/admin`, find the site's row, *Start subscription*, type the client's
+email, *Preview*, check the amount, then confirm. It makes the Stripe customer and emails
+the client a payment link; paying saves the card for the following months.
+
+**Join link (opens Stripe Checkout).** It answers "Billing for this site isn't set up yet"
+until the site has a Stripe customer:
+
+1. Create the customer in the Stripe Dashboard (live mode) with the client's name and email. Copy its `cus_...` id.
+2. Add `"<site id>": { "stripeCustomerId": "cus_..." }` to the `SITE_BILLING_CLIENTS_JSON` GitHub secret
+   (optionally `"subscriptionStartsAt": "YYYY-MM-DD"` for no charge before then). Saving a secret replaces
+   all of it and GitHub won't show the old value, so paste the full JSON with every existing client.
+3. Redeploy: `gh workflow run publish-app-images.yml --ref main -f apps=site-billing`.
+4. Read the link. The admin page doesn't show join links, so on the active host run:
+
+   ```bash
+   sudo docker exec site-billing node -e 'console.log(require("./lib/join").joinUrl("<site id>"))'
+   ```
+
+   It never expires. Open it yourself first: Checkout should show the right amount.
+
+Either way the subscription carries the site's id, so the admin row turns to *linked* by itself.
+
+Don't use the *Provision site billing* workflow for this: its PR puts the customer id in this public repo.
 
 ## Bootstrap a client (Beyond the Bell first)
 
@@ -255,7 +298,7 @@ sudo node scripts/billing/bootstrap-stripe.mjs \
 
 When another client is ready: set `billingRequired: true`, set
 `SITE_BILLING_BOOTSTRAP_SITE=<id>`, redeploy (or re-run bootstrap `--site <id>`).
-They attach to the same Price.
+They attach to the same Price (or the site's own, if it has one).
 
 ## Ops API (Bearer `SITE_BILLING_API_KEY`)
 

@@ -4,7 +4,11 @@
  *
  * One shared Product ("Standard web hosting") + monthly Price for every
  * client. Per-site Customer + Subscription point at that price. Changing
- * catalog.product.monthlyRetainerUsd and re-running migrates all subs.
+ * catalog.product.monthlyRetainerUsd and re-running migrates the subs the
+ * catalog names (stripeSubscriptionId; the deployed catalog names none).
+ *
+ * A site with its own monthlyRetainerUsd gets its own Price on the same
+ * Product, written to site.stripePriceId. It is never put on the shared one.
  *
  *   node scripts/billing/bootstrap-stripe.mjs \
  *     --env-file /opt/services/data/app-env/site-billing.env \
@@ -113,7 +117,19 @@ function writeCatalog(file, data) {
   fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-function patchCatalog(catalog, { productId, priceId, siteId, customerId, subscriptionId }) {
+/** Sites with their own monthly amount (riders take the paying site's; lib/catalog.js). */
+function ownPriceSites(catalog) {
+  const sites = catalog.sites.filter((s) => s.monthlyRetainerUsd != null && !s.billedWith);
+  for (const s of sites) {
+    if (typeof s.monthlyRetainerUsd !== "number" || !(s.monthlyRetainerUsd > 0)) {
+      throw new Error(`'${s.id}': monthlyRetainerUsd must be a positive number`);
+    }
+  }
+  return sites;
+}
+
+function patchCatalog(catalog, { productId, priceId, siteId, customerId, subscriptionId, sitePrices }) {
+  for (const [id, sitePriceId] of sitePrices) catalog.sites.find((s) => s.id === id).stripePriceId = sitePriceId;
   catalog.product = {
     name: catalog.product?.name || DEFAULT_PRODUCT_NAME,
     monthlyRetainerUsd: Number(catalog.product?.monthlyRetainerUsd || catalog.monthlyRetainerUsd) || 20,
@@ -128,8 +144,7 @@ function patchCatalog(catalog, { productId, priceId, siteId, customerId, subscri
     if (!site) throw new Error(`Site '${siteId}' not in catalog`);
     site.stripeCustomerId = customerId;
     site.stripeSubscriptionId = subscriptionId;
-    delete site.stripePriceId;
-    delete site.monthlyRetainerUsd;
+    if (!sitePrices.has(siteId)) delete site.stripePriceId;
     site.billingRequired = true;
   }
   return catalog;
@@ -240,11 +255,12 @@ async function ensurePrice(productId, amountUsd) {
   });
 }
 
-async function migrateSubscriptionsToPrice(catalog, priceId) {
+async function migrateSubscriptionsToPrice(catalog, sharedPriceId, sitePrices) {
   const migrated = [];
   if (process.env.DRY_RUN === "1") return migrated;
   for (const site of catalog.sites) {
     if (!site.stripeSubscriptionId) continue;
+    const priceId = sitePrices.get(site.id) || sharedPriceId;
     let sub;
     try {
       sub = await stripe("GET", `/subscriptions/${site.stripeSubscriptionId}`);
@@ -426,11 +442,14 @@ async function main() {
     process.env.SITE_BILLING_WEBHOOK_URL ||
     "https://billing.joed.dev/v1/webhooks/stripe";
 
+  const ownPriced = ownPriceSites(catalog);
   const product = await ensureProduct(catalog);
   const price = await ensurePrice(product.id, amountUsd);
-  const migrated = await migrateSubscriptionsToPrice(catalog, price.id);
+  const sitePrices = new Map();
+  for (const s of ownPriced) sitePrices.set(s.id, (await ensurePrice(product.id, s.monthlyRetainerUsd)).id);
+  const migrated = await migrateSubscriptionsToPrice(catalog, price.id, sitePrices);
   const customer = site ? await ensureCustomer(site, email) : null;
-  const subscription = site ? await ensureSubscription(site, customer.id, price.id) : null;
+  const subscription = site ? await ensureSubscription(site, customer.id, sitePrices.get(site.id) || price.id) : null;
   const webhook = await ensureWebhook(webhookUrl);
 
   const ids = {
@@ -447,6 +466,7 @@ async function main() {
       siteId: site ? site.id : null,
       customerId: customer ? customer.id : null,
       subscriptionId: subscription ? subscription.id : null,
+      sitePrices,
     });
     writeCatalog(catalogPath, next);
     if (args.writeRepo) {
@@ -478,6 +498,7 @@ async function main() {
         ok: true,
         product: product.name || DEFAULT_PRODUCT_NAME,
         amountUsd,
+        sitePrices: Object.fromEntries(sitePrices),
         migrated,
         site: site ? site.id : null,
         ...ids,

@@ -17,6 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "site-billing-admin-"));
 const publicCatalog = JSON.parse(fs.readFileSync(path.join(repoRoot, "deploy/billing/sites.json"), "utf8"));
 const merged = structuredClone(publicCatalog);
 merged.product.stripePriceId = "price_20";
+merged.sites.find((s) => s.id === "room01890").stripePriceId = "price_40";
 // What SITE_BILLING_CLIENTS_JSON would merge in (made-up ids): the fallback.
 mergeClients(merged, {
   "beyond-the-bell": { stripeCustomerId: "cus_SECRETbtb", subscriptionStartsAt: "2027-03-01" },
@@ -247,6 +248,23 @@ test("two live subscriptions claim one site: the continuing one wins, then the n
   const row = admin.siteRows().find((r) => r.id === "nicole-levin");
   assert.deepEqual(row.conflicts.map((c) => c.id).sort(), ["sub_end", "sub_old"], "ended subscriptions aren't conflicts");
   assert.equal(row.conflicts.find((c) => c.id === "sub_old").customer.email, "old@example.com");
+});
+
+test("room01890's own price: $40 on its row ($20 on the others), and its $40 subscription beats a newer $20 one", async () => {
+  fresh();
+  const stripe = fakeStripe({
+    customers: [cust("cus_R", "room@example.com")],
+    subscriptions: [
+      sub("sub_40", "cus_R", "room01890", { created: 1_600_000_000, items: { data: [{ price: { id: "price_40", unit_amount: 4000, currency: "usd", recurring: { interval: "month" } } }] } }),
+      sub("sub_20", "cus_R", "room01890", { created: 1_700_000_000 }),
+    ],
+  });
+  await catalog.refreshFromStripe(stripe, { now: NOW });
+  const rows = admin.siteRows();
+  for (const r of rows) assert.equal(r.monthlyUsd, r.id === "room01890" ? 40 : 20, r.id);
+  const room = rows.find((r) => r.id === "room01890");
+  assert.equal(room.subscription.id, "sub_40");
+  assert.equal(room.subscription.amount, "$40/month");
 });
 
 // ---------------------------------------------------------------------------------------------------

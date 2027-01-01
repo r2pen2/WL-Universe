@@ -1,4 +1,4 @@
-const { getSite, listSites, sharedPriceId, refreshFromStripe } = require("./catalog");
+const { getSite, listSites, priceIdFor, refreshFromStripe } = require("./catalog");
 const { SITE_IDS_KEY, PRIMARY_KEY } = require("./stripe-directory");
 const { assertWritable } = require("./read-only");
 const logger = require("./logger");
@@ -54,10 +54,10 @@ async function createSubscription({
   }
 
   const stripe = getStripe();
-  const price = priceId || sharedPriceId();
+  const price = priceId || priceIdFor(site);
   if (!price) {
     const err = new Error(
-      "priceId is required (body or catalog product.stripePriceId)",
+      "priceId is required (body or catalog stripePriceId)",
     );
     err.statusCode = 400;
     throw err;

@@ -234,6 +234,10 @@ async function main() {
         `'${id}' is billed with '${site.billedWith}' (billedWith in sites.json); provision '${site.billedWith}' instead and it covers both.`,
       );
     }
+    // A site with its own agreed amount is never offered a different one.
+    if (site.monthlyRetainerUsd != null && Math.round(site.monthlyRetainerUsd * 100) !== unitAmount) {
+      throw new Error(`'${id}' is $${site.monthlyRetainerUsd}/month in sites.json, but PRICE_PER_MONTH is ${PRICE_PER_MONTH}.`);
+    }
     return site;
   });
   // Sites billed with a provisioned site ride on its customer/subscription: they're named on the

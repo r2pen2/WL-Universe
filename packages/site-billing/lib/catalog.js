@@ -16,7 +16,7 @@ function catalogPath() {
 
 // Fields a site with `billedWith: "<other id>"` takes from that site, so the two are one payment: the
 // same Stripe customer and subscription, entitled together, paused together.
-const BILLED_WITH_FIELDS = ["stripeCustomerId", "stripeSubscriptionId", "billingRequired", "exempt", "billingSource"];
+const BILLED_WITH_FIELDS = ["stripeCustomerId", "stripeSubscriptionId", "billingRequired", "exempt", "billingSource", "monthlyRetainerUsd", "stripePriceId"];
 
 /** Resolve `billedWith` links (one level, to a site that isn't itself billed with another). */
 function resolveBilledWith(sites, file) {
@@ -98,6 +98,19 @@ function sharedPriceId() {
   return loadCatalog().stripePriceId || null;
 }
 
+/** What a site pays a month: its own monthlyRetainerUsd, else the shared product's. */
+function monthlyUsdFor(site) {
+  return site.monthlyRetainerUsd ?? loadCatalog().product.monthlyRetainerUsd;
+}
+
+/**
+ * The Stripe price a site signs up on. A site with its own monthlyRetainerUsd only ever gets the price
+ * bootstrap-stripe.mjs made for it (site.stripePriceId): null, never the shared price, when that's missing.
+ */
+function priceIdFor(site) {
+  return site.monthlyRetainerUsd != null ? site.stripePriceId || null : module.exports.sharedPriceId();
+}
+
 /** Customer ids the deployed catalog file names (the private fallback), for the directory to look up. */
 function catalogCustomerIds() {
   return loadCatalog({ overlay: false }).sites.map((s) => s.stripeCustomerId).filter(Boolean);
@@ -105,7 +118,8 @@ function catalogCustomerIds() {
 
 /** Re-read Stripe's subscriptions (and their site_ids metadata) into the directory the catalog overlays. */
 async function refreshFromStripe(stripe, { now } = {}) {
-  return directory.refresh({ stripe, priceId: module.exports.sharedPriceId(), catalogCustomerIds: catalogCustomerIds(), now });
+  const sitePriceIds = Object.fromEntries(listSites().map((s) => [s.id, priceIdFor(s)]));
+  return directory.refresh({ stripe, priceId: module.exports.sharedPriceId(), sitePriceIds, catalogCustomerIds: catalogCustomerIds(), now });
 }
 
 function policy() {
@@ -126,6 +140,8 @@ module.exports = {
   getSitesByCustomerId,
   getSitesBySubscriptionId,
   sharedPriceId,
+  monthlyUsdFor,
+  priceIdFor,
   catalogCustomerIds,
   refreshFromStripe,
   policy,

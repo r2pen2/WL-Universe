@@ -8,7 +8,7 @@ const logger = require("./logger");
 
 // The admin's "Start subscription": Joe types the client's email, confirms, and this
 //  1. finds the Stripe customer with that email (or creates one named after the site),
-//  2. starts a send_invoice subscription on the shared price, due in 7 days, with metadata
+//  2. starts a send_invoice subscription on the site's price, due in 7 days, with metadata
 //     site_ids / wlSiteId so the site is linked at once (lib/stripe-directory.js),
 //  3. finalizes the first invoice and emails the client OUR message through site-mail (the billing
 //     sender), Cc Joe and billing@, with the Stripe hosted invoice link to pay.
@@ -124,8 +124,8 @@ async function planStart({ site: siteId, email } = {}, { stripe, now = Date.now(
   if (!env.SITE_MAIL_API_KEY) {
     throw fail(503, "site-mail isn't configured here (SITE_MAIL_API_KEY), so the invoice email couldn't go out. Not starting a subscription.");
   }
-  const price = catalog.sharedPriceId();
-  if (!price) throw fail(503, "The shared hosting price isn't configured yet (catalog product.stripePriceId).");
+  const price = catalog.priceIdFor(raw);
+  if (!price) throw fail(503, `The hosting price for ${label} isn't configured yet (catalog stripePriceId, written by bootstrap-stripe.mjs).`);
 
   await catalog.refreshFromStripe(stripe);
   const site = catalog.getSite(siteId);
@@ -135,6 +135,7 @@ async function planStart({ site: siteId, email } = {}, { stripe, now = Date.now(
 
   const customer = await findCustomer(stripe, to, site.stripeCustomerId);
   const product = catalog.loadCatalog().product;
+  const monthlyUsd = catalog.monthlyUsdFor(site);
   const riders = catalog.listSites().filter((s) => s.billedWith === site.id).map((s) => s.id);
   const end = trialEnd(site, now);
   const host = (site.hosts || []).find((h) => !h.startsWith("www.")) || null;
@@ -154,21 +155,21 @@ async function planStart({ site: siteId, email } = {}, { stripe, now = Date.now(
     to,
     label,
     host,
-    amountUsd: product.monthlyRetainerUsd,
+    amountUsd: monthlyUsd,
     dueDate: end ? null : Math.floor(now / 1000) + DAYS_UNTIL_DUE * 86400,
     hostedUrl: HOSTED_URL_PLACEHOLDER,
     trialEnd: end,
   });
   const who = customer ? `the existing Stripe customer ${customer.name ? `${customer.name} ` : ""}<${customer.email}> (${customer.id})` : `a new Stripe customer "${label}" <${to}>`;
   const summary = end
-    ? `Start ${product.name} (${usd(product.monthlyRetainerUsd)}/month) for ${[site.id, ...riders].join(" + ")} on ${who}. No charge until ${dateLabel(end)}; the first invoice is due ${DAYS_UNTIL_DUE} days after that. Email the client that it starts then.`
-    : `Start ${product.name} (${usd(product.monthlyRetainerUsd)}/month) for ${[site.id, ...riders].join(" + ")} on ${who}, and email the client the first invoice now, due in ${DAYS_UNTIL_DUE} days.`;
+    ? `Start ${product.name} (${usd(monthlyUsd)}/month) for ${[site.id, ...riders].join(" + ")} on ${who}. No charge until ${dateLabel(end)}; the first invoice is due ${DAYS_UNTIL_DUE} days after that. Email the client that it starts then.`
+    : `Start ${product.name} (${usd(monthlyUsd)}/month) for ${[site.id, ...riders].join(" + ")} on ${who}, and email the client the first invoice now, due in ${DAYS_UNTIL_DUE} days.`;
   return {
     site: site.id,
     sites: [site.id, ...riders],
     email: to,
     customer: customer ? { id: customer.id, email: customer.email, name: customer.name || null } : { create: true, name: label, email: to },
-    price: { id: price, name: product.name, monthlyUsd: product.monthlyRetainerUsd },
+    price: { id: price, name: product.name, monthlyUsd },
     daysUntilDue: DAYS_UNTIL_DUE,
     trialEnd: end,
     params,

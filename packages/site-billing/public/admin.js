@@ -102,11 +102,11 @@ function billingCell(s) {
         el("div", {}, s.customer.email || s.customer.id, el("span", { class: "muted" }, " (catalog customer)")),
         s.subscription
           ? el("div", { class: "muted" }, `its subscription: ${s.subscription.id} (${s.subscription.status}${s.subscription.amount ? `, ${s.subscription.amount}` : ""})`)
-          : el("div", { class: "muted" }, "no subscription yet: start one"),
+          : el("div", { class: "muted" }, `no subscription yet: start one ($${s.monthlyUsd}/month)`),
         s.startsAt ? el("div", { class: "muted" }, `no charge before ${s.startsAt.slice(0, 10)}`) : null, conflicts);
     default:
       return el("div", {}, el("span", { class: "pill bad" }, "not signed up"),
-        el("div", { class: "muted" }, "start a subscription: it emails the client the first invoice"), conflicts);
+        el("div", { class: "muted" }, `start a subscription ($${s.monthlyUsd}/month): it emails the client the first invoice`), conflicts);
   }
 }
 

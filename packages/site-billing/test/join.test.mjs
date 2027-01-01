@@ -17,6 +17,7 @@ const FAKE = {
   "nicole-levin": { stripeCustomerId: "cus_TESTnl" },
   "boston-mixtape": { stripeCustomerId: "cus_TESTbbm", subscriptionStartsAt: "2027-10-01" },
   "a-new-day-coaching": { stripeCustomerId: "cus_TESTandc" },
+  room01890: { stripeCustomerId: "cus_TESTroom" },
 };
 const publicCatalog = JSON.parse(fs.readFileSync(path.join(repoRoot, "deploy/billing/sites.json"), "utf8"));
 const merged = structuredClone(publicCatalog);
@@ -73,6 +74,30 @@ test("Rachel's link covers the CRM; Behzad and Nancy aren't charged until their 
   await startJoin("beyond-the-bell", joinToken("beyond-the-bell"), { stripe, now: NOW });
   assert.equal(stripe.created[2].customer, "cus_TESTbtb");
   assert.equal(stripe.created[2].subscription_data.trial_end, Date.parse("2026-12-09") / 1000);
+});
+
+test("room01890's link opens Checkout at its own price, and never falls back to the shared one", async () => {
+  const setPrice = (id) => {
+    const c = structuredClone(merged);
+    c.sites.find((s) => s.id === "room01890").stripePriceId = id;
+    fs.writeFileSync(tmpCatalog, JSON.stringify(c));
+  };
+  const join = (stripe) => startJoin("room01890", joinToken("room01890"), { stripe, now: NOW });
+  try {
+    setPrice("price_40");
+    const stripe = fakeStripe();
+    await join(stripe);
+    assert.deepEqual(stripe.created[0].line_items, [{ price: "price_40", quantity: 1 }]);
+    assert.equal(stripe.created[0].customer, "cus_TESTroom");
+    assert.equal((await join(fakeStripe({ cus_TESTroom: [sub("active", "price_40")] }))).page, "already");
+
+    setPrice(null); // bootstrap hasn't made the price
+    const none = fakeStripe();
+    await assert.rejects(join(none), { statusCode: 503 });
+    assert.equal(none.created.length, 0);
+  } finally {
+    fs.writeFileSync(tmpCatalog, JSON.stringify(merged));
+  }
 });
 
 test("start dates in the past (or within two days) just start now", () => {

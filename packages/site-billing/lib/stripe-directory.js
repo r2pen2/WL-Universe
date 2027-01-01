@@ -149,7 +149,7 @@ function longEnded(raw, now) {
   return at * 1000 < now - LONG_ENDED_DAYS * 24 * 3600 * 1000;
 }
 
-/** Best first: rank, then on the shared price, then newest. */
+/** Best first: rank, then on the given price, then newest. */
 function compareSubs(priceId) {
   const onPrice = (s) => (priceId && s.priceIds.includes(priceId) ? 1 : 0);
   return (a, b) => subscriptionRank(b) - subscriptionRank(a) || onPrice(b) - onPrice(a) || b.created - a.created;
@@ -158,9 +158,9 @@ function compareSubs(priceId) {
 /**
  * Rebuild the directory from Stripe: every subscription that isn't long over, any price, with its customer.
  * Also looks up the catalog's fallback customers (SITE_BILLING_CLIENTS_JSON) that have no subscription, so
- * the admin page can show their email.
+ * the admin page can show their email. sitePriceIds: each site's own sign-up price, for conflicting claims.
  */
-async function refresh({ stripe, priceId, catalogCustomerIds = [], now = Date.now() } = {}) {
+async function refresh({ stripe, priceId, sitePriceIds = {}, catalogCustomerIds = [], now = Date.now() } = {}) {
   if (inflight) return inflight;
   inflight = (async () => {
     const customers = {};
@@ -199,7 +199,7 @@ async function refresh({ stripe, priceId, catalogCustomerIds = [], now = Date.no
     for (const sub of Object.values(subscriptions)) for (const site of sub.sites) (claims[site] ||= []).push(sub);
     const bySite = {};
     for (const [site, list] of Object.entries(claims)) {
-      list.sort(best);
+      list.sort(compareSubs(sitePriceIds[site] || priceId));
       const conflicts = list.slice(1).filter((s) => !isEnded(s)).map((s) => s.id);
       bySite[site] = { subscriptionId: list[0].id, conflicts };
       if (conflicts.length) logger.warn("stripe_site_subscription_conflict", { site, subscriptions: list.map((s) => s.id) });
