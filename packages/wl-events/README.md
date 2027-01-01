@@ -35,6 +35,9 @@ Specs: [WL-28](../../docs/specs/WL-28-event-checkout/requirements.md),
 | `GET /v1/connect/:site/status` | operator key | `{ connected, chargesEnabled, payoutsEnabled, detailsSubmitted, currentlyDue, ... }` |
 | `GET /v1/connect/:site/return`, `/refresh` | public | plain pages Stripe sends the owner back to |
 
+Rate limits count each visitor by Cloudflare's `CF-Connecting-IP` (an IPv6 visitor by its /64), or by the
+connection's address when the request didn't come through Cloudflare: [lib/visitor.js](lib/visitor.js).
+
 The operator key is `Authorization: Bearer <WL_EVENTS_API_KEY>`. A **site admin** sends
 `X-Firebase-Auth: Bearer <Firebase ID token>`; wl-events asks wl-auth's `GET /whoami` who that is and needs the
 `events` permission (or `op`). The operator key works there too.

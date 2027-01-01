@@ -25,6 +25,7 @@ const { onboardingLink, accountStatus } = require("./lib/connect");
 const bookings = require("./lib/bookings");
 const { createRequireBookingsAdmin } = require("./lib/adminAuth");
 const roster = require("./lib/roster");
+const { visitorKey } = require("./lib/visitor");
 const logger = require("./lib/logger");
 
 const PORT = Number(process.env.PORT) || 3025;
@@ -78,10 +79,12 @@ app.get("/health", (_req, res) => {
   });
 });
 
+/** At most `max` requests per visitor per window (lib/visitor.js says who a visitor is). */
 const limiter = (name, max, windowMs = 15 * 60 * 1000) =>
   rateLimit({
     windowMs,
     max: Number(process.env[name]) || max,
+    keyGenerator: visitorKey,
     standardHeaders: true,
     legacyHeaders: false,
     message: { ok: false, error: "Too many requests. Please try again in a few minutes." },
@@ -90,7 +93,7 @@ const checkoutLimiter = limiter("WL_EVENTS_CHECKOUT_RATE_LIMIT", 20);
 const publicLimiter = limiter("WL_EVENTS_PUBLIC_RATE_LIMIT", 600);
 const opsLimiter = limiter("WL_EVENTS_OPS_RATE_LIMIT", 60);
 // Checking someone in at the door is two requests (the check-in, then the roster again), and every phone
-// on the room's Wi-Fi shares an address: a full room has to fit well inside this.
+// on the room's Wi-Fi can count as one visitor: a full room has to fit well inside this.
 const rosterLimiter = limiter("WL_EVENTS_ROSTER_RATE_LIMIT", 600);
 const bookingLimiter = limiter("WL_EVENTS_BOOKING_RATE_LIMIT", 20);
 const requireBookingsAdmin = createRequireBookingsAdmin();
