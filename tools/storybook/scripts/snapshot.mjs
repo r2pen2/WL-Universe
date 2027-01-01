@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Pre-render the catalog's "On each site" / Fonts data: open the deployed catalog in headless
- * Chromium with ?wlLive=1, let stories/_support/usages.jsx harvest every site (the same code the
- * browser runs), and write what it found as JSON for nginx to serve at /snapshot/usages.json.
+ * Chromium with ?wlLive=1&wlParallel=1 (one site at a time, to save memory), let
+ * stories/_support/usages.jsx harvest every site (the same code the browser runs), and write what
+ * it found as JSON for nginx to serve at /snapshot/usages.json.
  * No npm dependencies: drives Chromium over the DevTools protocol (Node 22+ has WebSocket).
  *
  *   node snapshot.mjs <catalog url> <out.json> [chromium path]
@@ -76,13 +77,13 @@ try {
 
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-  const url = `${base.replace(/\/$/, "")}/iframe.html?id=foundations-fonts--overview&viewMode=story&wlLive=1`;
+  const url = `${base.replace(/\/$/, "")}/iframe.html?id=foundations-fonts--overview&viewMode=story&wlLive=1&wlParallel=1`;
   console.log(`harvesting ${url}`);
   await send("Page.navigate", { url });
 
-  const deadline = Date.now() + 10 * 60 * 1000;
+  const deadline = Date.now() + 20 * 60 * 1000;
   while (Date.now() < deadline && !(await evaluate("window.__wlHarvestDone === true"))) await sleep(2000);
-  if (!(await evaluate("window.__wlHarvestDone === true"))) throw new Error("harvest didn't finish in 10 minutes");
+  if (!(await evaluate("window.__wlHarvestDone === true"))) throw new Error("harvest didn't finish in 20 minutes");
 
   const snapshot = JSON.parse(await evaluate("JSON.stringify(window.__wlHarvestSnapshot())"));
   const done = snapshot.sites.filter((s) => s.status === "done");
