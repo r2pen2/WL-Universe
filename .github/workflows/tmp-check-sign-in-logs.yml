@@ -1,0 +1,37 @@
+# One-off, read-only: are wl-auth's sign-in events reaching Loki? Public logs, so no emails, names or ids.
+name: Check sign-in logs (one-off)
+on:
+  push:
+    branches: [claude/busy-franklin-wmm2ip]
+    paths: [.github/workflows/tmp-check-sign-in-logs.yml]
+permissions: {}
+jobs:
+  check:
+    runs-on: [self-hosted, glados]
+    timeout-minutes: 5
+    steps:
+      - name: Query Loki
+        run: |
+          set -euo pipefail
+          Q='%7Bservice_name%3D%22wl-auth%22%7D'
+          sudo docker run --rm --network grafana_grafana_internal curlimages/curl:8.10.1 -sf -m 20 \
+            "http://loki:3100/loki/api/v1/query_range?query=$Q&since=3h&limit=1000" | python3 -I -c '
+          import json, re, sys, datetime
+          rows = []
+          for s in json.load(sys.stdin)["data"]["result"]:
+              for v in s["values"]:
+                  rows.append((int(v[0]), v[1], s["stream"]))
+          rows.sort(key=lambda r: r[0])
+          print("wl-auth lines in Loki, last 3h:", len(rows))
+          attempts = {}
+          for ts, body, a in rows:
+              if body not in ("sign_in_started", "sign_in_failed", "sign_in_signed_in"): continue
+              n = attempts.setdefault(a.get("attempt"), len(attempts) + 1)
+              code = a.get("code", "")
+              code = code if re.fullmatch(r"(auth/[a-z-]{1,60}|unknown)", code) else ("other" if code else "-")
+              ua = a.get("userAgent", "")
+              dev = "phone" if re.search("Mobile|Android|iPhone", ua) else "computer"
+              site = a.get("site", "") if re.fullmatch(r"[a-z0-9-]{1,40}", a.get("site", "")) else "?"
+              t = datetime.datetime.fromtimestamp(ts / 1e9, datetime.timezone.utc).strftime("%H:%M:%S UTC")
+              print(t, "attempt", n, body, "site=" + site, "code=" + code, "admin=" + ("yes" if a.get("admin") == "true" else "no" if "admin" in a else "-"), dev)
+          '
