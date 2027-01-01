@@ -91,3 +91,48 @@ describe("FooterAuthButton: Contact info menu", () => {
     expect(screen.queryByLabelText("contact-info-button")).toBeNull()
   })
 })
+
+describe("FooterAuthButton: sign-in feedback", () => {
+  const signIn = (authManager, setCurrentSignIn = () => {}) => {
+    render(<FooterAuthButton authManager={authManager} currentSignIn={null} setCurrentSignIn={setCurrentSignIn} />)
+    fireEvent.click(screen.getByLabelText("admin-login-button"))
+  }
+
+  test("a failed sign-in says why, with the code", async () => {
+    const authManager = fakeAuthManager(false)
+    authManager.signInWithGoogle = jest.fn(() => Promise.reject({ code: "auth/popup-closed-by-user" }))
+    authManager.reportSignIn = jest.fn()
+    signIn(authManager)
+    const notice = await screen.findByRole("alert")
+    expect(notice).toHaveTextContent("closed before sign-in finished")
+    expect(notice).toHaveTextContent("(auth/popup-closed-by-user)")
+    // wl-auth hears about both ends of the same attempt.
+    const events = authManager.reportSignIn.mock.calls.map(([event]) => event)
+    expect(events).toMatchObject([{ outcome: "started" }, { outcome: "failed", code: "auth/popup-closed-by-user" }])
+    expect(events[0].attempt).toBe(events[1].attempt)
+  })
+
+  test("an account that can't edit the site is told so, by email", async () => {
+    const authManager = fakeAuthManager(false)
+    const user = { uid: "u2", displayName: "Pat", email: "pat@example.com" }
+    authManager.signInWithGoogle = jest.fn(() => Promise.resolve(user))
+    authManager.createNewUser = jest.fn()
+    signIn(authManager)
+    expect(await screen.findByRole("alert")).toHaveTextContent("signed in as pat@example.com")
+    expect(authManager.isSiteAdmin).toHaveBeenCalledWith(user)
+  })
+
+  test("an admin, or a click that replaced an earlier window, gets no notice", async () => {
+    const authManager = fakeAuthManager(true)
+    const setCurrentSignIn = jest.fn()
+    authManager.createNewUser = jest.fn()
+    authManager.signInWithGoogle = jest.fn()
+      .mockResolvedValueOnce(admin)
+      .mockRejectedValueOnce({ code: "auth/cancelled-popup-request" })
+    signIn(authManager, setCurrentSignIn)
+    await waitFor(() => expect(authManager.isSiteAdmin).toHaveBeenCalledWith(admin))
+    fireEvent.click(screen.getByLabelText("admin-login-button"))
+    await waitFor(() => expect(setCurrentSignIn).toHaveBeenLastCalledWith(null))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+})

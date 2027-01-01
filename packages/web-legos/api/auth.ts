@@ -49,6 +49,19 @@ export class AuthenticationManager {
     })
   }
 
+  /**
+   * Tell wl-auth how a sign-in is going, for its logs: Google sign-in otherwise happens only in the browser.
+   * Never throws or waits, so it can't get in the way of signing in.
+   */
+  reportSignIn(event: {outcome: "started" | "failed" | "signed_in", attempt?: string, code?: string, detail?: string, uid?: string, email?: string, admin?: boolean}): void {
+    getAuthClient().fetch(`/sign-in-events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...event, host: window.location.host }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
   async createNewUser(userId: string, displayName: string, email: string, adminPermissions?: WLAdminPermissions) {
     return new Promise((resolve, reject) => {
 
