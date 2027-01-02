@@ -126,3 +126,27 @@ test("sends the buyer back to the page's own origin only if it's the site's (or 
   assert.equal(await urls("https://evil.example.com", "b@example.com"), "https://room01890.com/events/ev1");
   assert.equal(await urls("https://pr-140-room01890.joed.dev.evil.com", "c@example.com"), "https://room01890.com/events/ev1");
 });
+
+test("8 spots: simultaneous buyers can't get a ninth, whether spots are held or paid", async () => {
+  const w = world({ capacity: 8 });
+  const stripe = createFakeStripe();
+  const buy = (n) => run(w, stripe, body({ quantity: 1, email: `b${n}@example.com` }));
+  const first = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(buy));
+  const { settleInTransaction } = require("../lib/holds.js");
+  for (const { registrationId } of first) await w.db.runTransaction((tx) => settleInTransaction(tx, w.db, w.site, registrationId, "paid"));
+  const race = await Promise.allSettled([buy(8), buy(9)]);
+  assert.deepEqual(race.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(race.find((r) => r.status === "rejected").reason.reason, "sold-out");
+  await assert.rejects(buy(10), { statusCode: 409, reason: "sold-out" });
+  assert.equal(stripe.created.length, 8);
+  assert.deepEqual(w.db._get("eventCounters-R01/ev1"), { eventId: "ev1", held: 1, paid: 7 });
+});
+
+test("an edited ticket price is charged on the next checkout", async () => {
+  const w = world({ ticketPrice: 20, capacity: 8 });
+  const stripe = createFakeStripe();
+  await run(w, stripe, body({ quantity: 1, email: "a@example.com" }));
+  w.db._put("events-R01/ev1", { ...w.db._get("events-R01/ev1"), ticketPrice: 35 });
+  await run(w, stripe, body({ quantity: 1, email: "b@example.com" }));
+  assert.deepEqual(stripe.created.map((c) => c.params.line_items[0].price_data.unit_amount), [2000, 3500]);
+});

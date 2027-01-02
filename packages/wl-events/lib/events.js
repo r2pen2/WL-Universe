@@ -41,5 +41,6 @@ module.exports = {
   eventStatus: shared.eventStatus,
   isOnSale: shared.isOnSale,
   formatEventWhen: shared.formatEventWhen,
+  EVENT_TIME_ZONE: shared.EVENT_TIME_ZONE,
   SALE_MESSAGES,
 };

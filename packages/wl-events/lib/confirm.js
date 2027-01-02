@@ -1,9 +1,10 @@
-// Confirmation email (R4.3): sent through site-mail /v1/send from the site's own sender, once per
-// registration. sendEmail is a copy of site-billing/lib/taxReport.js sendEmail (WL-28 design, copy).
+// Ticket and booking emails (R4.3): sent through site-mail /v1/send from the site's own sender, once
+// each. A ticket sale emails the buyer their record of the purchase, and the site's owner a notice. sendEmail is a copy of site-billing/lib/taxReport.js sendEmail (WL-28 design, copy).
 const { registrationsCollection, bookingsCollection, contactsCollection } = require("./collections");
 const { bookingIcsAttachment } = require("./ics");
-const { readEvent, formatEventWhen } = require("./events");
+const { readEvent, formatEventWhen, EVENT_TIME_ZONE } = require("./events");
 const { readSettings, policyText } = require("./settings");
+const { spotsFor } = require("./holds");
 const logger = require("./logger");
 
 /** A send claimed this long ago without finishing is treated as abandoned and may be retried. */
@@ -29,27 +30,49 @@ const escapeHtml = (s) =>
 const usd = (cents, currency = "usd") =>
   (Number(cents) / 100).toLocaleString("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() });
 
+/** "January 2, 2027, 3:05 PM", where the event is. */
+const formatPaidAt = (iso) =>
+  new Date(iso).toLocaleString("en-US", { timeZone: EVENT_TIME_ZONE, dateStyle: "long", timeStyle: "short" });
+
+/** Label/value rows as a plain two-column HTML table. */
+const rowsTable = (rows) =>
+  `<table cellpadding="6" style="border-collapse:collapse">${rows
+    .map(([k, v]) => `<tr><td style="color:#555">${escapeHtml(k)}</td><td><b>${escapeHtml(v)}</b></td></tr>`)
+    .join("")}</table>`;
+
+const spotsLabel = (n) => `${n} ${Number(n) === 1 ? "spot" : "spots"}`;
+
+/** What both sides' emails say about the purchase. The place is the event's, else the site's address. */
+function purchaseRows(event, reg, contacts = {}) {
+  const where = String(event?.location || "").trim() || (contacts.address || "").replace(/\n/g, ", ");
+  return [
+    ["Event", event?.title || "Event"],
+    ["When", formatEventWhen(event || {})],
+    ...(where ? [["Where", where]] : []),
+    ["Spots", String(reg.quantity)],
+    ...(reg.amountTotal != null ? [["Total paid", usd(reg.amountTotal, reg.currency)]] : []),
+    ...(reg.paidAt ? [["Paid on", formatPaidAt(reg.paidAt)]] : []),
+    ["Name", reg.name],
+    ...(reg.id ? [["Order reference", reg.id]] : []),
+  ];
+}
+
 /**
- * { site, to, subject, text, html } for a paid registration. `settings` is the site's storefront
- * settings (WL-40): their cancellation policy is added as a last paragraph only when it's set.
+ * The buyer's record of a paid registration: { site, to, subject, text, html }. `settings` is the site's
+ * storefront settings (WL-40): their cancellation policy is added as a last paragraph only when it's set.
+ * The order reference is the registration's id, which Stripe has too (the payment's metadata).
  */
-function buildConfirmationEmail(site, event, reg, settings = null) {
+function buildConfirmationEmail(site, event, reg, settings = null, contacts = {}) {
   const policy = policyText(settings);
   const title = event?.title || "your event";
-  const spots = `${reg.quantity} ${Number(reg.quantity) === 1 ? "spot" : "spots"}`;
-  const rows = [
-    ["Event", title],
-    ["When", formatEventWhen(event || {})],
-    ...(event?.location ? [["Where", event.location]] : []),
-    ["Spots", String(reg.quantity)],
-    ...(reg.amountTotal != null ? [["Paid", usd(reg.amountTotal, reg.currency)]] : []),
-    ["Name", reg.name],
-  ];
+  const spots = spotsLabel(reg.quantity);
+  const rows = purchaseRows(event, reg, contacts);
+  const keep = "Keep this email as your record of the purchase.";
   const subject = `You're in: ${title}`;
   const text = [
     `Hi ${reg.name},`,
     "",
-    `You have ${spots} at ${title}. See you there!`,
+    `You have ${spots} at ${title}. See you there! ${keep}`,
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
@@ -58,20 +81,45 @@ function buildConfirmationEmail(site, event, reg, settings = null) {
   ].join("\n");
   const html =
     `<p>Hi ${escapeHtml(reg.name)},</p>` +
-    `<p>You have <b>${escapeHtml(spots)}</b> at <b>${escapeHtml(title)}</b>. See you there!</p>` +
-    `<table cellpadding="6" style="border-collapse:collapse">${rows
-      .map(([k, v]) => `<tr><td style="color:#555">${escapeHtml(k)}</td><td><b>${escapeHtml(v)}</b></td></tr>`)
-      .join("")}</table>` +
+    `<p>You have <b>${escapeHtml(spots)}</b> at <b>${escapeHtml(title)}</b>. See you there! ${keep}</p>` +
+    rowsTable(rows) +
     (policy ? `<p style="white-space:pre-line">${escapeHtml(policy)}</p>` : "") +
     `<p>${escapeHtml(site.displayName)}</p>`;
   return { site: site.mailSite, to: reg.email, subject, text, html };
 }
 
 /**
- * Sends the confirmation for a paid registration unless it was already sent (or another send is in
- * flight). The claim is a transaction, so a webhook retried in parallel can't send twice.
- * Throws when site-mail fails (the webhook then answers 500 and Stripe retries); a missing
- * SITE_MAIL_API_KEY is logged and skipped instead, since retrying wouldn't help.
+ * The owner's notice of a ticket sale; replying to it writes to the buyer. `spots` is holds.spotsFor():
+ * its `paid` is every spot sold so far, this sale's included. Null without an owner address.
+ */
+function buildSaleEmail(site, event, reg, contacts = {}, spots = null) {
+  if (!contacts.ownerEmail) return null;
+  const title = event?.title || "an event";
+  const rows = [
+    ...purchaseRows(event, reg, contacts),
+    ["Email", reg.email],
+    ...(spots ? [["Spots sold so far", spots.capacity === null ? String(spots.paid) : `${spots.paid} of ${spots.capacity}`]] : []),
+  ];
+  const rosterUrl = `${site.origins[0]}/admin/events/${encodeURIComponent(reg.eventId)}/roster`;
+  return {
+    site: site.mailSite,
+    to: contacts.ownerEmail,
+    replyTo: reg.email,
+    subject: `Ticket sale: ${title}, ${spotsLabel(reg.quantity)} (${reg.name})`,
+    text: [`New ticket sale on ${site.displayName}.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Roster: ${rosterUrl}`].join("\n"),
+    html: `<p>New ticket sale on ${escapeHtml(site.displayName)}.</p>${rowsTable(rows)}<p><a href="${escapeHtml(rosterUrl)}">Open the roster</a></p>`,
+  };
+}
+
+/**
+ * Sends a paid registration's emails, each once: the buyer's (confirmationSentAt) and the owner's
+ * (ownerNotifiedAt). The claim is a transaction, so a webhook retried in parallel can't send twice.
+ * One failing doesn't stop the other, and a retry sends only what's missing. Throws when site-mail fails
+ * (the webhook then answers 500 and Stripe retries); a missing SITE_MAIL_API_KEY is logged and skipped
+ * instead, since retrying wouldn't help. So is a missing owner address.
+ *
+ * The claim writes ownerNotifiedAt: null, meaning "owed". A registration confirmed before owners were
+ * emailed has no such field, so a redelivery of its old event doesn't send the owner a late notice.
  */
 async function sendConfirmationOnce(db, site, registrationId, { env = process.env, fetchImpl, now = Date.now() } = {}) {
   if (!env.SITE_MAIL_API_KEY) {
@@ -82,27 +130,52 @@ async function sendConfirmationOnce(db, site, registrationId, { env = process.en
   const claim = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return { skipped: "missing" };
-    const reg = snap.data();
+    const reg = { ...snap.data(), id: snap.id };
     if (reg.status !== "paid") return { skipped: "not-paid" };
-    if (reg.confirmationSentAt) return { skipped: "already-sent" };
+    if (reg.confirmationSentAt && reg.ownerNotifiedAt !== null) return { skipped: "already-sent" };
     if (reg.confirmationClaimedAt && now - Date.parse(reg.confirmationClaimedAt) < CLAIM_TIMEOUT_MS) {
       return { skipped: "in-progress" };
     }
-    tx.update(ref, { confirmationClaimedAt: new Date(now).toISOString() });
+    tx.update(ref, { confirmationClaimedAt: new Date(now).toISOString(), ownerNotifiedAt: reg.ownerNotifiedAt ?? null });
     return { reg };
   });
   if (!claim.reg) return { sent: false, skipped: claim.skipped };
 
+  const reg = claim.reg;
+  const at = new Date(now).toISOString();
+  const errors = [];
+  /** Sends one email and records it at once, so a crash before the other one can't repeat it. */
+  const sendAndRecord = async (field, mail) => {
+    try {
+      if (mail) await sendEmail(mail, { env, fetchImpl });
+      await ref.update({ [field]: at });
+    } catch (error) {
+      errors.push(error);
+    }
+  };
   try {
-    const event = await readEvent(db, site, claim.reg.eventId);
-    const settings = await readSettings(db, site);
-    await sendEmail(buildConfirmationEmail(site, event, claim.reg, settings), { env, fetchImpl });
+    const event = await readEvent(db, site, reg.eventId);
+    const [settings, contacts, spots] = await Promise.all([
+      readSettings(db, site),
+      readContacts(db, site),
+      event ? spotsFor(db, site, event) : null,
+    ]);
+    if (!reg.confirmationSentAt) await sendAndRecord("confirmationSentAt", buildConfirmationEmail(site, event, reg, settings, contacts));
+    if (!reg.ownerNotifiedAt) {
+      const sale = buildSaleEmail(site, event, reg, contacts, spots);
+      if (!sale) logger.warn("sale_owner_email_missing", { site: site.slug, registrationId });
+      await sendAndRecord("ownerNotifiedAt", sale);
+    }
   } catch (error) {
-    await ref.update({ confirmationClaimedAt: null, confirmationError: error.message.slice(0, 300) }).catch(() => {});
-    logger.error("confirmation_failed", { site: site.slug, registrationId, error: error.message });
-    throw error;
+    errors.push(error);
   }
-  await ref.update({ confirmationSentAt: new Date(now).toISOString(), confirmationError: null });
+  if (errors.length) {
+    const message = errors.map((e) => e.message).join("; ");
+    await ref.update({ confirmationClaimedAt: null, confirmationError: message.slice(0, 300) }).catch(() => {});
+    logger.error("confirmation_failed", { site: site.slug, registrationId, error: message });
+    throw errors[0];
+  }
+  await ref.update({ confirmationClaimedAt: null, confirmationError: null });
   logger.info("confirmation_sent", { site: site.slug, registrationId });
   return { sent: true };
 }
@@ -246,6 +319,7 @@ async function sendBookingConfirmationOnce(db, site, bookingId, { env = process.
 module.exports = {
   sendEmail,
   buildConfirmationEmail,
+  buildSaleEmail,
   sendConfirmationOnce,
   readContacts,
   formatBookingWhen,

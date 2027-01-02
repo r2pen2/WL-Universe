@@ -8,7 +8,7 @@ export async function listen(handler) {
   return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
 }
 
-/** A fake site-mail: records each /v1/send body; `state.fail` makes it answer 500. */
+/** A fake site-mail: records each /v1/send body; `state.fail` makes it answer 500, or a function of the body decides. */
 export async function fakeSiteMail() {
   const sent = [];
   const state = { fail: false };
@@ -16,7 +16,7 @@ export async function fakeSiteMail() {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
-      if (state.fail) {
+      if (typeof state.fail === "function" ? state.fail(JSON.parse(raw)) : state.fail) {
         res.writeHead(500).end("down");
         return;
       }
