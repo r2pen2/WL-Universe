@@ -30,6 +30,7 @@ const NEEDS = {
   zoneCreate: "Zone · Zone · Edit (zone resources: all zones in the account)",
   dns: "Zone · DNS · Edit (zone resources must include this zone)",
   tunnel: "Account · Cloudflare Tunnel · Edit",
+  routingEnable: "Zone · Zone Settings · Edit",
   routing: "Zone · Email Routing Rules · Edit",
   addresses: "Account · Email Routing Addresses · Edit",
 };
@@ -108,7 +109,21 @@ async function ensureIngress(hostnames) {
 async function ensureEmailRouting(zoneId) {
   if (!FORWARD_TO) return console.log("Email Routing: skipped (no FORWARD_TO).");
   const from = `${FORWARD_FROM}@${DOMAIN}`;
-  await write("enable Email Routing", () => cf("POST", `/zones/${zoneId}/email/routing/enable`, {}, NEEDS.routing));
+  // Adds and locks the MX and SPF records. A failure here is reported after the other steps have run, so
+  // one run names every permission the token is missing.
+  let enableError = null;
+  try {
+    await write("enable Email Routing", () => cf("POST", `/zones/${zoneId}/email/routing/dns`, { name: DOMAIN }, NEEDS.routingEnable));
+    console.log("Email Routing: enabled (MX and SPF records)");
+  } catch (error) {
+    enableError = error;
+    console.log(`::error::${error.message}`);
+  }
+  await ensureForwardingRule(zoneId, from);
+  if (enableError) throw enableError;
+}
+
+async function ensureForwardingRule(zoneId, from) {
   const addresses = await cf("GET", `/accounts/${ACCOUNT_ID}/email/routing/addresses?per_page=50`, null, NEEDS.addresses);
   const dest = addresses.find((a) => a.email.toLowerCase() === FORWARD_TO.toLowerCase());
   if (!dest) {
