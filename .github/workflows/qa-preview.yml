@@ -142,8 +142,10 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
-          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
-          WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_ACCOUNTS_JSON }}
+          # Previews keep their own test values once production goes live (WL-31,
+          # docs/runbooks/room01890-go-live.md). Until the QA ones are set, they share production's.
+          WL_EVENTS_STRIPE_SECRET_KEY: ${{ secrets.WL_EVENTS_QA_STRIPE_SECRET_KEY || secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          WL_EVENTS_ACCOUNTS_JSON: ${{ vars.WL_EVENTS_QA_ACCOUNTS_JSON || vars.WL_EVENTS_ACCOUNTS_JSON }}
         run: node scripts/qa/wl-events-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"
 
       # site-billing previews show REAL customers read-only when SITE_BILLING_QA_STRIPE_READ_KEY (a restricted
@@ -156,7 +158,7 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
-          SITE_BILLING_QA_STRIPE_KEY: ${{ secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
+          SITE_BILLING_QA_STRIPE_KEY: ${{ secrets.WL_EVENTS_QA_STRIPE_SECRET_KEY || secrets.WL_EVENTS_STRIPE_SECRET_KEY }}
           SITE_BILLING_QA_STRIPE_READ_KEY: ${{ contains(needs.detect.outputs.apps_csv, 'site-billing') && secrets.SITE_BILLING_QA_STRIPE_READ_KEY || '' }}
           SITE_BILLING_CLIENTS_JSON: ${{ contains(needs.detect.outputs.apps_csv, 'site-billing') && secrets.SITE_BILLING_CLIENTS_JSON || '' }}
         run: node scripts/qa/site-billing-qa-env.mjs ensure --pr "$PR" --apps "$APPS_CSV"

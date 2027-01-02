@@ -24,6 +24,14 @@ function keyProblem(env = process.env) {
   return null;
 }
 
+/** "live", "test", "missing" or "unknown", from the key's prefix (docs.stripe.com/keys). Never the key itself. */
+function keyMode(env = process.env) {
+  const key = env.WL_EVENTS_STRIPE_SECRET_KEY || "";
+  if (!key) return "missing";
+  const match = /^(?:sk|rk)_(live|test)_/.exec(key);
+  return match ? match[1] : "unknown";
+}
+
 function getStripe() {
   if (stripeSingleton) return stripeSingleton;
   const problem = keyProblem();
@@ -47,4 +55,4 @@ function resetStripeForTests() {
   stripeSingleton = null;
 }
 
-module.exports = { STRIPE_API_VERSION, getStripe, stripeConfigured, keyProblem, setStripeForTests, resetStripeForTests };
+module.exports = { STRIPE_API_VERSION, getStripe, stripeConfigured, keyProblem, keyMode, setStripeForTests, resetStripeForTests };

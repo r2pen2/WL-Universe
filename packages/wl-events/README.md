@@ -85,6 +85,24 @@ Stripe API version `2024-06-20`, `stripe` 16.12 (pinned like site-billing). The 
 with controller properties equal to a Standard account: full Dashboard, the owner pays Stripe's fees, Stripe
 collects their details and covers losses.
 
+## Going live, and the operator CLI
+
+The switch from Stripe test mode to live, step by step: [room01890 go-live runbook](../../docs/runbooks/room01890-go-live.md) (WL-31).
+
+`scripts/connect.mjs` runs in the container, where the keys already are. It never prints a key, and it changes
+nothing in Stripe except with `link`.
+
+```bash
+sudo docker exec wl-events node scripts/connect.mjs room01890 status                  # key mode, mapping, account
+sudo docker exec wl-events node scripts/connect.mjs room01890 check                   # ready for real sales? exit 1 if not
+sudo docker exec wl-events node scripts/connect.mjs room01890 link --create-account   # first onboarding link
+sudo docker exec wl-events node scripts/connect.mjs room01890 link --account acct_... # a fresh link for that account
+```
+
+`check` and `link` expect a **live** key and say so if it isn't; `--test` expects a test key instead. `--account`
+looks at an account that isn't in `WL_EVENTS_ACCOUNTS_JSON` yet. Onboarding links open the owner's personal
+details: never run `link` in a GitHub workflow (this repo's logs are public).
+
 ## Run and test
 
 ```powershell

@@ -26,6 +26,8 @@
  *   - scripts/billing/** → site-billing
  *   - root package-lock / package.json / sync script → all apps in scope
  *   - express microservices only when their own paths (or shared docker) change
+ *   - qa scope only: wl-events → the sites that sell through it (apps.mjs `events`), since the
+ *     integration suites reach the preview through the site
  *
  * --scope qa      (default): SPA + express microservices
  * --scope publish: SPA + express + docs
@@ -84,7 +86,7 @@ function changedFiles(base, head) {
     .filter(Boolean);
 }
 
-function detect(files, catalog) {
+function detect(files, catalog, scope) {
   const selected = new Set();
   let sharedLibs = false;
   let cmsLibsOnly = false;
@@ -215,6 +217,14 @@ function detect(files, catalog) {
     for (const a of catalog) selected.add(a.app);
   }
 
+  // A preview of wl-events alone has no site in front of it, and tests/integration reads the site's
+  // /wl-config.js. Production keeps deploying only what changed.
+  if (scope === "qa" && selected.has("wl-events")) {
+    for (const a of SPA_APPS) {
+      if (a.events) selected.add(a.app);
+    }
+  }
+
   return catalog.map((a) => a.app).filter((name) => selected.has(name));
 }
 
@@ -222,7 +232,7 @@ function main() {
   const args = parseArgs(process.argv.slice(2));
   const catalog = catalogFor(args.scope);
   const files = changedFiles(args.base, args.head);
-  const apps = detect(files, catalog);
+  const apps = detect(files, catalog, args.scope);
   if (args.json) {
     console.log(
       JSON.stringify({

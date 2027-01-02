@@ -42,12 +42,19 @@ async function onboardingLink(site, { createAccount = false, stripe, env = proce
     created = true;
   }
   const base = `${publicUrl(env)}/v1/connect/${encodeURIComponent(site.slug)}`;
-  const link = await client.accountLinks.create({
-    account,
-    type: "account_onboarding",
-    refresh_url: `${base}/refresh`,
-    return_url: `${base}/return`,
-  });
+  let link;
+  try {
+    link = await client.accountLinks.create({
+      account,
+      type: "account_onboarding",
+      refresh_url: `${base}/refresh`,
+      return_url: `${base}/return`,
+    });
+  } catch (error) {
+    // The account exists even though its link failed: say which, so nobody creates a second one.
+    if (created) error.createdAccount = account;
+    throw error;
+  }
   return {
     ok: true,
     site: site.slug,
@@ -59,6 +66,22 @@ async function onboardingLink(site, { createAccount = false, stripe, env = proce
       ? { nextStep: `Add "${site.slug}": "${account}" to the WL_EVENTS_ACCOUNTS_JSON variable, then redeploy wl-events.` }
       : {}),
   };
+}
+
+/**
+ * Accounts on the platform that onboardingLink() made for this site (metadata.wlSite), in the key's
+ * mode. Finds one that was created but never added to WL_EVENTS_ACCOUNTS_JSON.
+ */
+async function accountsForSite(site, { stripe } = {}) {
+  const client = stripe || getStripe();
+  const found = [];
+  let startingAfter;
+  for (;;) {
+    const page = await client.accounts.list({ limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) });
+    found.push(...page.data.filter((a) => a.metadata?.wlSite === site.slug).map((a) => a.id));
+    if (!page.has_more || !page.data.length) return found;
+    startingAfter = page.data[page.data.length - 1].id;
+  }
 }
 
 /** Whether the site's account can take charges (R5.2). */
@@ -73,11 +96,16 @@ async function accountStatus(site, { stripe } = {}) {
     chargesEnabled: Boolean(acct.charges_enabled),
     payoutsEnabled: Boolean(acct.payouts_enabled),
     detailsSubmitted: Boolean(acct.details_submitted),
+    cardPayments: acct.capabilities?.card_payments || null,
     currentlyDue: acct.requirements?.currently_due || [],
+    pastDue: acct.requirements?.past_due || [],
+    pendingVerification: acct.requirements?.pending_verification || [],
     disabledReason: acct.requirements?.disabled_reason || null,
     dashboard: acct.controller?.stripe_dashboard?.type || null,
     feesPayer: acct.controller?.fees?.payer || null,
+    statementDescriptor: acct.settings?.payments?.statement_descriptor || null,
+    wlSite: acct.metadata?.wlSite || null,
   };
 }
 
-module.exports = { STANDARD_CONTROLLER, onboardingLink, accountStatus, publicUrl };
+module.exports = { STANDARD_CONTROLLER, onboardingLink, accountsForSite, accountStatus, publicUrl };
