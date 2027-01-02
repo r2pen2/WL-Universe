@@ -2,8 +2,8 @@ import { useContext, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnalyticsManager } from "../libraries/Web-Legos/api/analytics.ts";
 import { cmsAssetUrl } from "../libraries/Web-Legos/api/cms.ts";
-import { eventParagraphs, eventStatus, formatEventWhen } from "../libraries/Web-Legos/api/events.js";
-import { EditEventButton, EventStatusBadge, useEventEditor, useEvents } from "../components/events/Events.jsx";
+import { eventLevel, eventParagraphs, eventStatus, formatEventWhen, levelLabel } from "../libraries/Web-Legos/api/events.js";
+import { EditEventButton, EventKindBadge, EventStatusBadge, RosterLink, useEventEditor, useEvents } from "../components/events/Events.jsx";
 import TicketBox from "../components/events/TicketBox.jsx";
 import { ReactComponent as BreadcrumbChevron } from "../assets/icons/breadcrumb-chevron.svg";
 
@@ -62,10 +62,17 @@ export default function EventDetail() {
           )}
           <div className="r01-evdetail__body">
             <EventStatusBadge event={event} />
+            <EventKindBadge event={event} />
             <h1 className="r01-evdetail__title">{event.title || "Untitled event"}</h1>
             <dl className="r01-evdetail__facts">
               <dt>When</dt>
               <dd>{formatEventWhen(event)}</dd>
+              {eventLevel(event) && (
+                <>
+                  <dt>Level</dt>
+                  <dd>{levelLabel(eventLevel(event))}</dd>
+                </>
+              )}
               {event.location && (
                 <>
                   <dt>Where</dt>
@@ -94,6 +101,7 @@ export default function EventDetail() {
             <div className="r01-evcard__actions">
               <TicketBox event={event} />
               <EditEventButton event={event} onEdit={openEdit} />
+              <RosterLink event={event} />
             </div>
           </div>
         </article>

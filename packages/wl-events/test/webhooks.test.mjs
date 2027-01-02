@@ -178,3 +178,55 @@ test("ignores other accounts' events, other checkouts and other event types", as
   assert.equal(otherType.body.ignored, true);
   assert.equal(db._get(`registrations-R01/${registrationId}`).status, "held");
 });
+
+// --- The owner's email for every ticket sale -------------------------------------------------------
+const OWNER = "owner@example.com";
+async function saleWorld() {
+  const w = await heldWorld();
+  w.db._put("siteContacts-R01/form-recipient-1", { type: "formRecipient", value: OWNER });
+  mail.sent.length = 0;
+  mail.state.fail = false;
+  return { ...w, evt: stripeEvent("checkout.session.completed", session(w.registrationId)), stored: () => w.db._get(`registrations-R01/${w.registrationId}`) };
+}
+const recipients = () => mail.sent.map((m) => m.body.to);
+
+test("a sale emails the buyer and the owner, once each, also when Stripe delivers in parallel", async () => {
+  const w = await saleWorld();
+  const other = stripeEvent("checkout.session.async_payment_succeeded", session(w.registrationId));
+  const results = await Promise.all([post(w.evt), post(w.evt), post(other)]);
+  assert.deepEqual(results.map((r) => r.status), [200, 200, 200]);
+  await post(w.evt);
+  assert.deepEqual(recipients().sort(), ["ada@example.com", OWNER]);
+  const notice = mail.sent.find((m) => m.body.to === OWNER).body;
+  assert.equal(notice.replyTo, "ada@example.com");
+  assert.match(notice.text, /Spots sold so far: 2 of 4/);
+  assert.ok(w.stored().confirmationSentAt && w.stored().ownerNotifiedAt);
+});
+
+test("one email failing doesn't stop the other, and the retry sends only the missing one", async () => {
+  for (const [failing, sentFirst] of [[OWNER, "ada@example.com"], ["ada@example.com", OWNER]]) {
+    const w = await saleWorld();
+    mail.state.fail = (body) => body.to === failing;
+    assert.equal((await post(w.evt)).status, 500, "Stripe will retry");
+    assert.deepEqual(recipients(), [sentFirst]);
+    mail.state.fail = false;
+    assert.equal((await post(w.evt)).status, 200);
+    assert.deepEqual(recipients(), [sentFirst, failing]);
+    await post(w.evt);
+    assert.equal(mail.sent.length, 2);
+  }
+});
+
+test("without an owner address the buyer still gets their email", async () => {
+  const w = await saleWorld();
+  w.db._put("siteContacts-R01/form-recipient-1", { type: "phone", value: "555" });
+  assert.equal((await post(w.evt)).status, 200);
+  assert.deepEqual(recipients(), ["ada@example.com"]);
+});
+
+test("a registration confirmed before owners were emailed stays quiet when its event is redelivered", async () => {
+  const w = await saleWorld();
+  w.db._put(`registrations-R01/${w.registrationId}`, { ...w.stored(), status: "paid", confirmationSentAt: "2026-12-01T00:00:00.000Z" });
+  assert.equal((await post(w.evt)).status, 200);
+  assert.equal(mail.sent.length, 0);
+});

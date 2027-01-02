@@ -1788,3 +1788,87 @@ a.r01-contact__value {
 .r01-book .r01-tickets__done {
   max-width: 560px;
 }
+
+/* Lessons (WL-38): kind / level badge and the level filter on /events */
+.r01-evbadge--kind {
+  margin-left: 6px;
+  background: var(--r01-cloud);
+}
+.r01-evbadge--kind:first-child {
+  margin-left: 0;
+}
+.r01-evfilter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 0 8px;
+}
+.r01-evfilter__chip {
+  padding: 6px 16px;
+  border: 1px solid var(--r01-ink);
+  background: transparent;
+  color: var(--r01-ink);
+  font-size: 15px;
+  cursor: pointer;
+}
+.r01-evfilter__chip--on {
+  background: var(--r01-ink);
+  color: var(--r01-paper);
+}
+
+/* Roster and check-in (WL-29), refunds (WL-30): /admin/events/:id/roster */
+.r01-roster {
+  max-width: 820px;
+  margin: 0 auto;
+}
+.r01-roster__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 20px 0 12px;
+  font-size: 17px;
+}
+.r01-roster__policy {
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: var(--r01-stone);
+  font-size: 15px;
+  white-space: pre-line;
+}
+.r01-roster__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+.r01-roster__search {
+  flex: 1 1 220px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 16px;
+  border: 1px solid var(--r01-ink);
+}
+.r01-roster__row--refunded,
+.r01-roster__row--cancelled,
+.r01-roster__row--held {
+  opacity: 0.6;
+}
+.r01-roster__checkin {
+  min-width: 140px;
+  min-height: 48px;
+}
+.r01-roster__actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+.r01-roster__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r01-slate);
+  text-decoration: underline;
+  font-size: 15px;
+  cursor: pointer;
+}

@@ -329,3 +329,71 @@ export async function cancelBooking(bookingId: string, idToken: string): Promise
     headers: { "X-Firebase-Auth": `Bearer ${idToken}` },
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Event roster and check-in (WL-29), refunds and cancellations (WL-30) on wl-events: admins only,
+// with the signed-in admin's Firebase ID token like the bookings list.
+
+export type RosterRegistration = {
+  id: string;
+  name: string;
+  email: string;
+  /** Spots this registration holds. */
+  quantity: number;
+  status: "paid" | "held" | "cancelled" | "refunded";
+  createdAt: string | null;
+  paidAt: string | null;
+  /** What Stripe charged, in cents. */
+  amountTotal: number | null;
+  currency: string | null;
+  /** Refunded so far, in cents (a partial refund made in Stripe keeps the spots). */
+  amountRefunded: number | null;
+  refundedAt: string | null;
+  /** "admin" (from the roster) or "stripe" (refunded in Stripe's dashboard). */
+  refundSource: string | null;
+  cancelledAt: string | null;
+  checkedIn: boolean;
+  checkedInAt: string | null;
+};
+
+export type EventRoster = {
+  event: { id: string; title: string; startsAt: string; status: string; capacity: number | null };
+  registrations: RosterRegistration[];
+  /** In spots. `left` is null when the event has no capacity. */
+  counts: { capacity: number | null; paid: number; held: number; left: number | null; checkedIn: number; refunded: number; cancelled: number };
+  /** The storefront's cancellation and refund policy (WL-40), "" when none. */
+  policy: string;
+};
+
+const eventAdminPath = (eventId: string, rest: string) =>
+  `/v1/events/${encodeURIComponent(getEventsClient().site)}/${encodeURIComponent(eventId)}${rest}`;
+
+/** GET /v1/events/:site/:eventId/roster (admins). */
+export async function fetchEventRoster(eventId: string, idToken: string): Promise<EventRoster> {
+  return eventsJson(eventAdminPath(eventId, "/roster"), { headers: { "X-Firebase-Auth": `Bearer ${idToken}` } });
+}
+
+/** POST .../registrations/:id/check-in (admins): checks a paid registration in or out. */
+export async function setRegistrationCheckedIn(eventId: string, registrationId: string, checkedIn: boolean, idToken: string): Promise<RosterRegistration> {
+  const body = await eventsJson(eventAdminPath(eventId, `/registrations/${encodeURIComponent(registrationId)}/check-in`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Firebase-Auth": `Bearer ${idToken}` },
+    body: JSON.stringify({ checkedIn }),
+  });
+  return body.registration;
+}
+
+/** POST .../registrations/:id/cancel (admins): frees the spots, and with `refund` refunds the payment in full. */
+export async function cancelRegistration(eventId: string, registrationId: string, refund: boolean, idToken: string): Promise<RosterRegistration> {
+  const body = await eventsJson(eventAdminPath(eventId, `/registrations/${encodeURIComponent(registrationId)}/cancel`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Firebase-Auth": `Bearer ${idToken}` },
+    body: JSON.stringify({ refund }),
+  });
+  return body.registration;
+}
+
+/** POST /v1/events/:site/:eventId/refund-all (admins): refunds everyone on a cancelled event. */
+export async function refundEveryone(eventId: string, idToken: string): Promise<{ refunded: number; failed: { id: string; name: string; error: string }[] }> {
+  return eventsJson(eventAdminPath(eventId, "/refund-all"), { method: "POST", headers: { "X-Firebase-Auth": `Bearer ${idToken}` } });
+}

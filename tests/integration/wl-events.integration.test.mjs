@@ -375,3 +375,102 @@ describe("wl-events bookings (room01890) on the deployed services", { skip, time
     assert.equal(write.status, 403, write.text);
   });
 });
+
+/**
+ * Lessons (WL-38), roster and check-in (WL-29), refunds (WL-30), service-level: wl-cms stores a
+ * lesson with a level; wl-events' roster, check-in, cancel / refund and refund-all routes refuse
+ * callers without credentials and, with the QA preview's operator key, answer as documented for an
+ * event nobody has paid for (an empty roster, 404 for unknown registrations, 409 for refund-all on
+ * an event that isn't cancelled). Paid registrations and real refunds need Stripe payments, so
+ * they're covered by the unit tests (mocked Stripe), not here. The lesson is deleted in after().
+ */
+describe("wl-events roster, check-in and refunds (room01890) on the deployed services", { skip, timeout: 5 * 60 * 1000 }, () => {
+  const lessonId = `int-${t.runId}-lesson`.replace(/[^A-Za-z0-9_-]/g, "-");
+  const QA_OPERATOR_KEY = "qa-not-for-production";
+  const op = { Authorization: `Bearer ${QA_OPERATOR_KEY}` };
+  const path = (rest, eventId = lessonId) => `${ctx.eventsUrl}/v1/events/${SITE}/${encodeURIComponent(eventId)}${rest}`;
+  const opOnly = writes || (t.kind !== "pr" ? "operator key only on PR previews" : false);
+  let lessonCreated = false;
+
+  before(async () => {
+    ctx.cms = ctx.cms || (await fetchWlConfig(ctx.siteUrl, "WL_CMS"));
+  });
+
+  after(async () => {
+    const failures = await runDeferred();
+    if (failures.length) console.error(`::warning::${failures.length} cleanup step(s) failed; see above`);
+  });
+
+  test("R1. wl-cms stores a lesson with its kind and level (WL-38)", { skip: writes }, async () => {
+    defer("delete the test lesson", async () => {
+      const res = await cmsRequest("POST", "/site-models", { collection: "events", action: "delete", documentId: lessonId });
+      if (res.status !== 200) throw new Error(`wl-cms delete answered ${res.status}`);
+    });
+    const lesson = {
+      title: `Integration lesson ${t.runId}`,
+      startsAt: wallClock(20),
+      endsAt: "",
+      location: "Nowhere (automated test)",
+      price: "",
+      status: "open",
+      registerUrl: "",
+      description: "",
+      capacity: 8,
+      ticketPrice: null,
+      image: "",
+      kind: "lesson",
+      level: "intermediate",
+    };
+    const saved = await cmsRequest("POST", "/site-models", { collection: "events", documentId: lessonId, documentData: lesson });
+    assert.equal(saved.status, 200, saved.text);
+    lessonCreated = true;
+    const list = await cmsRequest("GET", "/site-models?collection=events");
+    const stored = (list.body || []).find((e) => e.id === lessonId);
+    assert.ok(stored, "the lesson is listed");
+    assert.equal(stored.kind, "lesson");
+    assert.equal(stored.level, "intermediate");
+  });
+
+  test("R2. the roster, check-in and refund routes refuse callers without credentials", async () => {
+    const eventId = "no-such-event";
+    const roster = await http("GET", path("/roster", eventId));
+    assert.equal(roster.status, 401, roster.text);
+    const checkIn = await http("POST", path("/registrations/nope/check-in", eventId), { body: { checkedIn: true } });
+    assert.equal(checkIn.status, 401, checkIn.text);
+    const cancel = await http("POST", path("/registrations/nope/cancel", eventId), { body: { refund: true }, headers: { "X-Firebase-Auth": "Bearer not-a-token" } });
+    assert.ok([401, 503].includes(cancel.status), cancel.text);
+    const all = await http("POST", path("/refund-all", eventId), { headers: { Authorization: "Bearer wrong-key" } });
+    assert.equal(all.status, 401, all.text);
+  });
+
+  test("R3. with the operator key: an empty roster, 404 for unknown registrations, refund-all needs a cancelled event", { skip: opOnly }, async (tt) => {
+    assert.ok(lessonCreated, "needs R1");
+    const roster = await http("GET", path("/roster"), { headers: op });
+    if (roster.status === 401) return tt.skip("the preview's operator key isn't the QA stub; covered by unit tests");
+    assert.equal(roster.status, 200, roster.text);
+    assert.deepEqual(roster.body.registrations, []);
+    assert.equal(roster.body.counts.capacity, 8);
+    assert.equal(roster.body.counts.paid, 0);
+    assert.equal(roster.body.counts.left, 8);
+    assert.equal(typeof roster.body.policy, "string");
+    assert.doesNotMatch(roster.text, /pi_|acct_|cs_(test|live)_/, "no Stripe ids in the roster");
+
+    const missingEvent = await http("GET", path("/roster", `missing-${lessonId}`), { headers: op });
+    assert.equal(missingEvent.status, 404, missingEvent.text);
+    const checkIn = await http("POST", path("/registrations/nope/check-in"), { headers: op, body: { checkedIn: true } });
+    assert.equal(checkIn.status, 404, checkIn.text);
+    const badBody = await http("POST", path("/registrations/nope/check-in"), { headers: op, body: { checkedIn: "yes" } });
+    assert.equal(badBody.status, 400, badBody.text);
+    const cancel = await http("POST", path("/registrations/nope/cancel"), { headers: op, body: { refund: false } });
+    assert.equal(cancel.status, 404, cancel.text);
+    const all = await http("POST", path("/refund-all"), { headers: op });
+    assert.equal(all.status, 409, all.text);
+    assert.equal(all.body.reason, "not-cancelled");
+  });
+
+  test("R4. the webhook refuses an unsigned charge.refunded", async () => {
+    const payload = JSON.stringify({ id: "evt_integration_refund", type: "charge.refunded", data: { object: { object: "charge", payment_intent: "pi_x", refunded: true } } });
+    const res = await http("POST", `${ctx.eventsUrl}/v1/webhooks/stripe`, { raw: payload, headers: { "Content-Type": "application/json" } });
+    assert.equal(res.status, 400, res.text);
+  });
+});

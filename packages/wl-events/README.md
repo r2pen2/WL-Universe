@@ -4,8 +4,10 @@ Event ticket sales for WL sites (WL-28). Port **3025**, `wl-events.joed.dev`.
 
 A visitor picks 1 to 4 spots on an event page. wl-events holds them, then sends the visitor to Stripe Checkout
 **on the site owner's own connected Stripe account** (a direct charge with no application fee: the money is the
-owner's, Joe's platform takes nothing). Stripe's Connect webhook marks the registration paid, and the buyer gets
-a confirmation email from the site's own sender through site-mail.
+owner's, Joe's platform takes nothing). Stripe's Connect webhook marks the registration paid. The buyer then gets
+a confirmation email that's their record of the purchase (event, date, place, spots, total paid, order reference),
+and the site's owner gets one for every sale (buyer, spots, amount, spots sold so far, roster link; replying writes
+to the buyer). Both come from the site's own sender through site-mail, each once; a retry sends only what failed.
 
 Bookings (WL-39): visitors book an offering (WL-40, e.g. a consultation or space rental) at an open time on the
 site's `/book` page. Free offerings are confirmed at once; priced ones go through the same Stripe Checkout and
@@ -26,10 +28,17 @@ Specs: [WL-28](../../docs/specs/WL-28-event-checkout/requirements.md),
 | `POST /v1/bookings` | public, 20/IP/15 min | body `{ site, offeringId, start, minutes?, name, email, message?, returnOrigin? }` → `{ confirmed: true, bookingId }` (free) or `{ url, bookingId }` (Checkout); 400, 404, 409 (time no longer open, `reason`), 429 (2 open bookings per email), 503 |
 | `GET /v1/bookings/:site` | site admin | upcoming bookings, soonest first |
 | `POST /v1/bookings/:site/:id/cancel` | site admin | cancels and frees the time (refunds stay in Stripe) |
+| `GET /v1/events/:site/:eventId/roster` | site admin | roster (WL-29): `{ event, registrations: [{ id, name, email, quantity, status, paidAt, amountTotal, amountRefunded, checkedIn, ... }], counts: { capacity, paid, held, left, checkedIn, refunded, cancelled } (spots), policy }`; expired holds left out |
+| `POST /v1/events/:site/:eventId/registrations/:id/check-in` | site admin | body `{ checkedIn: boolean }` → `{ registration }`; paid registrations only (409) |
+| `POST /v1/events/:site/:eventId/registrations/:id/cancel` | site admin | body `{ refund: boolean }` (WL-30): frees the spots; with `refund`, a full refund (what's left of the payment) on the connected account first → `{ registration, refundId }`; 409 for an open checkout, 503 `stripe-error` when Stripe refuses |
+| `POST /v1/events/:site/:eventId/refund-all` | site admin | refunds every `paid` registration of a **cancelled** event (409 `not-cancelled` otherwise), not ones already cancelled without a refund → `{ refunded, failed: [{ id, name, error }] }` |
 | `POST /v1/webhooks/stripe` | Stripe | the **Connected accounts** webhook, raw body, signature checked |
 | `POST /v1/connect/:site/onboarding-link` | operator key | Stripe-hosted onboarding link; body `{ "createAccount": true }` creates the account first if the site has none |
 | `GET /v1/connect/:site/status` | operator key | `{ connected, chargesEnabled, payoutsEnabled, detailsSubmitted, currentlyDue, ... }` |
 | `GET /v1/connect/:site/return`, `/refresh` | public | plain pages Stripe sends the owner back to |
+
+Rate limits count each visitor by Cloudflare's `CF-Connecting-IP` (an IPv6 visitor by its /64), or by the
+connection's address when the request didn't come through Cloudflare: [lib/visitor.js](lib/visitor.js).
 
 The operator key is `Authorization: Bearer <WL_EVENTS_API_KEY>`. A **site admin** sends
 `X-Firebase-Auth: Bearer <Firebase ID token>`; wl-events asks wl-auth's `GET /whoami` who that is and needs the
@@ -44,10 +53,10 @@ uses its own copies.
 |---|---|
 | `storefrontSettings-<siteKey>/storefront` | the WLStorefrontSettings record (WL-40), read only: the policy goes in the confirmation email when it's set |
 | `events-<siteKey>` | the WLEvent, read only (`ticketPrice` in USD, `capacity`, `startsAt`, `status`) |
-| `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired`, `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `confirmationSentAt` |
+| `registrations-<siteKey>` | one per checkout: `status` `held` → `paid` / `expired` (or `refunded`, when Stripe's refund event comes first), then `paid` → `refunded` / `cancelled` (WL-30; both free the spots, and `cancelled` → `refunded` stays free), `quantity`, `name`, `email`, `sessionId` (`cs_…`), `holdExpiresAt`, `amountTotal`, `currency`, `paymentIntentId`, `stripeAccount`, `paidAt`, `checkedIn`, `checkedInAt`, `confirmationSentAt` (buyer's email), `ownerNotifiedAt` (owner's; `null` = owed, missing = confirmed before owners were emailed); after a refund or cancel `refundId`, `amountRefunded` (cents), `refundedAt`, `refundSource` (`admin` / `stripe`), `cancelledAt`, `cancelledBy` |
 | `eventCounters-<siteKey>/<eventId>` | `{ held, paid }`: a hold is a transaction on this one document |
 | `stripeEvents-<siteKey>/<evt id>` | Stripe events already handled (idempotency) |
-| `offerings-<siteKey>`, `siteContacts-<siteKey>` | read only: the WLOffering (price, unit, length, `usesRoom`, `active`); Heidi's address (first "form messages go to", else first email) and the room's address |
+| `offerings-<siteKey>`, `siteContacts-<siteKey>` | read only: the WLOffering (price, unit, length, `usesRoom`, `active`); Heidi's address for booking and ticket sale emails (first "form messages go to", else first email) and the room's address |
 | `bookings-<siteKey>` | one per booking: `offeringId`, `offeringName`, `start`/`end` (New York wall clock), `usesRoom`, `status` `held` → `confirmed` / `expired` / `cancelled`, `name`, `email`, `message`, `amount`, `amountTotal`, `sessionId`, `holdExpiresAt`, `confirmationSentAt`, `ownerNotifiedAt` |
 | `roomDays-<siteKey>/<YYYY-MM-DD>` | `{ intervals: [{ start, end, bookingId, usesRoom, holdExpiresAt }] }`: a booking is a transaction on its day's document (plus a read of the site's events) |
 
@@ -63,6 +72,15 @@ Booking rules (web-legos `api/booking.js`, shared with the site): starts on a 30
 hours (WL-40), at least 2 hours and at most 60 days ahead. Events and every booking block the time (one room,
 one Heidi). Length is the offering's default, or the visitor's pick in half-hour steps when it's priced per hour.
 Price: per booking, or per hour × hours, from the stored offering.
+
+Refunds (WL-30): a refund from the roster is a full refund of the direct charge on the site's connected
+account. A refund Heidi makes in her own Stripe dashboard arrives as `charge.refunded` on the Connect webhook:
+a full refund marks the registration `refunded` and frees its spots (or cancels a booking and frees its time);
+a partial one only records `amountRefunded`. Events can arrive in any order: a refund that comes before
+`checkout.session.completed` still ends as `refunded`. `amountRefunded` is always the total refunded so far.
+Not handled: `refund.failed` (a bank rejecting a refund days later); Stripe tells the account owner. Cancelling an event doesn't refund anyone by itself; the roster's
+"Refund everyone" does, once the event's status is `cancelled`. The storefront's refund policy (WL-40) is shown
+on the roster as a reminder and never blocks an admin.
 
 ## Configuration
 
